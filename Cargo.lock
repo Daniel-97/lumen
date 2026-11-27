@@ -148,6 +148,7 @@ name = "dimmer-cli"
 version = "0.1.0"
 dependencies = [
  "dimmer-core",
+ "dimmer-gpu",
  "dimmer-linux",
  "rustix",
  "signal-hook-registry",

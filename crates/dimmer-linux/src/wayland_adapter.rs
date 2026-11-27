@@ -2,24 +2,40 @@
 
 use std::cell::RefCell;
 
+use dimmer_core::cinema::{CapturedFrame, FramePresentationPort, FrameView, ScreenCapturePort};
 use dimmer_core::color::{GammaLut256, RgbMultipliersPermille};
 use dimmer_core::ports::{DisplayEnumeratorPort, GammaOutputPort, OverlayDimmerPort};
 use dimmer_core::types::{CoreError, DisplayDescriptor, DisplayId, DisplayKind, Permille};
 use dimmer_wayland::client::{WaylandConnection, WaylandOutputInfo};
 use dimmer_wayland::gamma::WaylandGammaManager;
 use dimmer_wayland::overlay::WaylandOverlayManager;
+use dimmer_wayland::screencopy::WaylandScreencopy;
 
-/// Holds the active Wayland connection plus optional `wlr-gamma-control` and `wlr-layer-shell` managers.
+/// Holds the active Wayland connection plus optional `wlr-gamma-control`, `wlr-layer-shell` and screencopy managers.
 pub struct WaylandBackend {
     conn: RefCell<WaylandConnection>,
     gamma: RefCell<Option<WaylandGammaManager>>,
     overlay: RefCell<Option<WaylandOverlayManager>>,
+    screencopy: RefCell<Option<WaylandScreencopy>>,
     outputs: Vec<WaylandOutputInfo>,
 }
 
 impl WaylandBackend {
     /// Connects to the active Wayland compositor and binds gamma + overlay managers if supported.
     pub fn connect(enable_gamma: bool, enable_overlay: bool) -> Result<Self, CoreError> {
+        Self::connect_features(enable_gamma, enable_overlay, false)
+    }
+
+    /// Connects with the Cinema / E-reader stack: screencopy capture plus layer-shell presentation.
+    pub fn connect_with_cinema() -> Result<Self, CoreError> {
+        Self::connect_features(false, true, true)
+    }
+
+    fn connect_features(
+        enable_gamma: bool,
+        enable_overlay: bool,
+        enable_screencopy: bool,
+    ) -> Result<Self, CoreError> {
         let mut conn = WaylandConnection::connect_env()?;
         let outputs = conn.enumerate_outputs()?;
 
@@ -43,10 +59,21 @@ impl WaylandBackend {
             None
         };
 
+        let screencopy = if enable_screencopy {
+            match WaylandScreencopy::initialize(&mut conn, &outputs) {
+                Ok(mgr) => Some(mgr),
+                Err(CoreError::Unsupported { .. }) => None,
+                Err(err) => return Err(err),
+            }
+        } else {
+            None
+        };
+
         Ok(Self {
             conn: RefCell::new(conn),
             gamma: RefCell::new(gamma),
             overlay: RefCell::new(overlay),
+            screencopy: RefCell::new(screencopy),
             outputs,
         })
     }
@@ -66,6 +93,11 @@ impl WaylandBackend {
         self.overlay.borrow().is_some()
     }
 
+    /// Returns true if `zwlr_screencopy_manager_v1` frame capture is bound.
+    pub fn has_screencopy(&self) -> bool {
+        self.screencopy.borrow().is_some()
+    }
+
     /// Dispatches any pending compositor events (non-blocking if none, or single read).
     pub fn pump_events(&self) -> Result<(), CoreError> {
         self.conn.borrow_mut().roundtrip()
@@ -74,6 +106,9 @@ impl WaylandBackend {
     /// Cleanly releases Wayland resources before closing the socket.
     pub fn shutdown(&self) -> Result<(), CoreError> {
         let mut conn = self.conn.borrow_mut();
+        if let Some(screencopy_mgr) = self.screencopy.borrow_mut().take() {
+            screencopy_mgr.destroy(&mut conn)?;
+        }
         if let Some(gamma_mgr) = self.gamma.borrow_mut().take() {
             gamma_mgr.destroy(&mut conn)?;
         }
@@ -147,6 +182,43 @@ impl OverlayDimmerPort for WaylandBackend {
         };
         let mut conn = self.conn.borrow_mut();
         mgr.set_dimming(&mut conn, id.as_str(), dimming, tint)
+    }
+}
+
+impl ScreenCapturePort for WaylandBackend {
+    fn capture_frame(&self, id: &DisplayId) -> Result<CapturedFrame, CoreError> {
+        let screencopy_ref = self.screencopy.borrow();
+        let Some(mgr) = screencopy_ref.as_ref() else {
+            return Err(CoreError::Unsupported {
+                capability: "zwlr_screencopy_manager_v1",
+            });
+        };
+        let mut conn = self.conn.borrow_mut();
+        mgr.capture_rgba8(&mut conn, id.as_str())
+    }
+}
+
+impl FramePresentationPort for WaylandBackend {
+    fn present_frame(&self, id: &DisplayId, frame: &FrameView<'_>) -> Result<(), CoreError> {
+        let overlay_ref = self.overlay.borrow();
+        let Some(mgr) = overlay_ref.as_ref() else {
+            return Err(CoreError::Unsupported {
+                capability: "zwlr_layer_shell_v1",
+            });
+        };
+        let mut conn = self.conn.borrow_mut();
+        mgr.set_rgba8_image(&mut conn, id.as_str(), frame)
+    }
+
+    fn clear_frame(&self, id: &DisplayId) -> Result<(), CoreError> {
+        let overlay_ref = self.overlay.borrow();
+        let Some(mgr) = overlay_ref.as_ref() else {
+            return Err(CoreError::Unsupported {
+                capability: "zwlr_layer_shell_v1",
+            });
+        };
+        let mut conn = self.conn.borrow_mut();
+        mgr.clear(&mut conn, id.as_str())
     }
 }
 

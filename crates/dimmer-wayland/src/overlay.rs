@@ -1,8 +1,9 @@
 //! Click-through `zwlr_layer_shell_v1` overlay surface for universal dimming/tinting fallback.
 
 use std::collections::HashMap;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, OwnedFd};
 
+use dimmer_core::cinema::{FrameView, MAX_FRAME_BYTES};
 use dimmer_core::color::RgbMultipliersPermille;
 use dimmer_core::types::{CoreError, MAX_DISPLAYS, Permille};
 use rustix::fs::{MemfdFlags, memfd_create};
@@ -74,13 +75,14 @@ impl WaylandOverlayManager {
             });
         }
 
-        let compositor_id = conn.bind_global(compositor_g.name, "wl_compositor", compositor_g.version.min(4))?;
-        let shm_id = conn.bind_global(shm_g.name, "wl_shm", 1)?;
-        let layer_shell_id = conn.bind_global(
-            layer_g.name,
-            "zwlr_layer_shell_v1",
-            layer_g.version.min(4),
+        let compositor_id = conn.bind_global(
+            compositor_g.name,
+            "wl_compositor",
+            compositor_g.version.min(4),
         )?;
+        let shm_id = conn.bind_global(shm_g.name, "wl_shm", 1)?;
+        let layer_shell_id =
+            conn.bind_global(layer_g.name, "zwlr_layer_shell_v1", layer_g.version.min(4))?;
         let viewporter_id = match viewporter_g {
             Some(vp) => Some(conn.bind_global(vp.name, "wp_viewporter", 1)?),
             None => None,
@@ -89,7 +91,9 @@ impl WaylandOverlayManager {
         // Empty wl_region makes all overlay surfaces 100% click-through.
         let empty_region_id = conn.alloc_id()?;
         // wl_compositor::create_region (opcode 1)
-        conn.send_request(compositor_id, 1, None, |args| args.push_u32(empty_region_id))?;
+        conn.send_request(compositor_id, 1, None, |args| {
+            args.push_u32(empty_region_id)
+        })?;
 
         let mut surfaces = HashMap::new();
         let mut by_layer_id: HashMap<u32, String> = HashMap::new();
@@ -105,7 +109,9 @@ impl WaylandOverlayManager {
             conn.send_request(compositor_id, 0, None, |args| args.push_u32(wl_surface_id))?;
 
             // wl_surface::set_input_region (opcode 5)
-            conn.send_request(wl_surface_id, 5, None, |args| args.push_u32(empty_region_id))?;
+            conn.send_request(wl_surface_id, 5, None, |args| {
+                args.push_u32(empty_region_id)
+            })?;
 
             let layer_surface_id = conn.alloc_id()?;
             // zwlr_layer_shell_v1::get_layer_surface (opcode 0)
@@ -122,7 +128,9 @@ impl WaylandOverlayManager {
                 args.push_u32(0)?;
                 args.push_u32(0)
             })?;
-            conn.send_request(layer_surface_id, 1, None, |args| args.push_u32(ANCHOR_ALL_EDGES))?;
+            conn.send_request(layer_surface_id, 1, None, |args| {
+                args.push_u32(ANCHOR_ALL_EDGES)
+            })?;
             conn.send_request(layer_surface_id, 2, None, |args| args.push_i32(-1))?;
             conn.send_request(layer_surface_id, 4, None, |args| args.push_u32(0))?;
 
@@ -196,23 +204,13 @@ impl WaylandOverlayManager {
         dimming: Permille,
         tint: RgbMultipliersPermille,
     ) -> Result<(), CoreError> {
-        let st = self
-            .surfaces
-            .get(output_name)
-            .ok_or_else(|| CoreError::DisplayNotFound {
-                id: output_name.to_owned(),
-            })?;
+        let st = self.surface(output_name)?;
+        if !st.configured {
+            return Err(not_configured(output_name));
+        }
 
         if dimming.as_u16() == 0 && tint == RgbMultipliersPermille::NEUTRAL {
-            // Detach buffer (wl_surface::attach(0, 0, 0) + commit)
-            conn.send_request(st.wl_surface_id, 1, None, |args| {
-                args.push_u32(0)?;
-                args.push_i32(0)?;
-                args.push_i32(0)
-            })?;
-            conn.send_request(st.wl_surface_id, 6, None, |_args| Ok(()))?;
-            conn.roundtrip()?;
-            return Ok(());
+            return self.clear(conn, output_name);
         }
 
         let pixel = compute_premultiplied_argb8888(dimming, tint);
@@ -224,43 +222,160 @@ impl WaylandOverlayManager {
             })?;
             (1u32, 1u32)
         } else {
-            (st.width_px.min(MAX_OVERLAY_DIM_PX), st.height_px.min(MAX_OVERLAY_DIM_PX))
+            (
+                st.width_px.min(MAX_OVERLAY_DIM_PX),
+                st.height_px.min(MAX_OVERLAY_DIM_PX),
+            )
         };
 
-        let stride = buf_w.saturating_mul(4);
-        let shm_bytes = stride.saturating_mul(buf_h) as usize;
+        self.attach_argb8888_buffer(conn, st, buf_w, buf_h, |fd, stride| {
+            let pixel_bytes = pixel.to_le_bytes();
+            let row_bytes = (buf_w as usize).saturating_mul(4);
+            let mut row = Vec::with_capacity(row_bytes);
+            for _ in 0..buf_w {
+                row.extend_from_slice(&pixel_bytes);
+            }
+            for y in 0..buf_h {
+                write_row(fd, &row, y, stride)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Presents a validated opaque RGBA8 frame as a full-screen overlay on `output_name`.
+    pub fn set_rgba8_image(
+        &self,
+        conn: &mut WaylandConnection,
+        output_name: &str,
+        frame: &FrameView<'_>,
+    ) -> Result<(), CoreError> {
+        let st = self.surface(output_name)?;
+        if !st.configured {
+            return Err(not_configured(output_name));
+        }
+        if frame.width_px() > MAX_OVERLAY_DIM_PX {
+            return Err(CoreError::OutOfRange {
+                field: "overlay_frame_width_px",
+                value: i64::from(frame.width_px()),
+                min: 1,
+                max: i64::from(MAX_OVERLAY_DIM_PX),
+            });
+        }
+        if frame.height_px() > MAX_OVERLAY_DIM_PX {
+            return Err(CoreError::OutOfRange {
+                field: "overlay_frame_height_px",
+                value: i64::from(frame.height_px()),
+                min: 1,
+                max: i64::from(MAX_OVERLAY_DIM_PX),
+            });
+        }
+
+        let (buf_w, buf_h) = (frame.width_px(), frame.height_px());
+        if let Some(vp_id) = st.viewport_id {
+            // wp_viewport::set_destination(width, height) (opcode 2)
+            conn.send_request(vp_id, 2, None, |args| {
+                args.push_i32(st.width_px as i32)?;
+                args.push_i32(st.height_px as i32)
+            })?;
+        } else if buf_w != st.width_px || buf_h != st.height_px {
+            return Err(CoreError::Unsupported {
+                capability: "wp_viewporter_scaled_frame",
+            });
+        }
+
+        self.attach_argb8888_buffer(conn, st, buf_w, buf_h, |fd, stride| {
+            let width = usize::try_from(buf_w).unwrap_or(usize::MAX);
+            let row_bytes = width.saturating_mul(4);
+            let mut row = Vec::with_capacity(row_bytes);
+            for y in 0..buf_h {
+                row.clear();
+                let row_start = usize::try_from(y)
+                    .unwrap_or(usize::MAX)
+                    .saturating_mul(row_bytes);
+                let row_end = row_start.saturating_add(row_bytes);
+                let Some(source) = frame.rgba8().get(row_start..row_end) else {
+                    return Err(CoreError::BackendFailure {
+                        backend: "wayland_overlay",
+                        detail: "frame row escaped validated payload".to_owned(),
+                    });
+                };
+                for pixel in source.as_chunks::<4>().0 {
+                    row.extend_from_slice(&argb8888_opaque_pixel(pixel));
+                }
+                write_row(fd, &row, y, stride)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Detaches any buffer from `output_name`, making the overlay fully transparent.
+    pub fn clear(&self, conn: &mut WaylandConnection, output_name: &str) -> Result<(), CoreError> {
+        let st = self.surface(output_name)?;
+        // wl_surface::attach(0, 0, 0) + commit
+        conn.send_request(st.wl_surface_id, 1, None, |args| {
+            args.push_u32(0)?;
+            args.push_i32(0)?;
+            args.push_i32(0)
+        })?;
+        conn.send_request(st.wl_surface_id, 6, None, |_args| Ok(()))?;
+        conn.roundtrip()?;
+        Ok(())
+    }
+
+    fn surface(&self, output_name: &str) -> Result<&OverlaySurfaceState, CoreError> {
+        self.surfaces
+            .get(output_name)
+            .ok_or_else(|| CoreError::DisplayNotFound {
+                id: output_name.to_owned(),
+            })
+    }
+
+    fn attach_argb8888_buffer<F>(
+        &self,
+        conn: &mut WaylandConnection,
+        st: &OverlaySurfaceState,
+        buf_w: u32,
+        buf_h: u32,
+        write_rows: F,
+    ) -> Result<(), CoreError>
+    where
+        F: FnOnce(&OwnedFd, u32) -> Result<(), CoreError>,
+    {
+        let stride = buf_w.checked_mul(4).ok_or(CoreError::CapacityExceeded {
+            resource: "overlay_stride_bytes",
+            limit: MAX_FRAME_BYTES,
+        })?;
+        let shm_bytes =
+            u64::from(stride)
+                .checked_mul(u64::from(buf_h))
+                .ok_or(CoreError::CapacityExceeded {
+                    resource: "overlay_shm_bytes",
+                    limit: MAX_FRAME_BYTES,
+                })?;
+        if shm_bytes > MAX_FRAME_BYTES as u64 {
+            return Err(CoreError::CapacityExceeded {
+                resource: "overlay_shm_bytes",
+                limit: MAX_FRAME_BYTES,
+            });
+        }
+        let shm_bytes_i32 = i32::try_from(shm_bytes).map_err(|_| CoreError::CapacityExceeded {
+            resource: "overlay_shm_bytes",
+            limit: MAX_FRAME_BYTES,
+        })?;
+
         let fd = memfd_create(c"dimmer-overlay-shm", MemfdFlags::CLOEXEC).map_err(|err| {
             CoreError::BackendFailure {
                 backend: "wayland_overlay",
                 detail: format!("memfd_create failed: {err}"),
             }
         })?;
-
-        let pixel_bytes = pixel.to_le_bytes();
-        let row_bytes = (buf_w as usize).saturating_mul(4);
-        let mut row = Vec::with_capacity(row_bytes);
-        for _ in 0..buf_w {
-            row.extend_from_slice(&pixel_bytes);
-        }
-        for y in 0..buf_h {
-            let offset = u64::from(y).saturating_mul(u64::from(stride));
-            let n = pwrite(&fd, &row, offset).map_err(|err| CoreError::BackendFailure {
-                backend: "wayland_overlay",
-                detail: format!("pwrite shm failed: {err}"),
-            })?;
-            if n != row.len() {
-                return Err(CoreError::BackendFailure {
-                    backend: "wayland_overlay",
-                    detail: "short pwrite on overlay shm".to_owned(),
-                });
-            }
-        }
+        write_rows(&fd, stride)?;
 
         let pool_id = conn.alloc_id()?;
         // wl_shm::create_pool (opcode 0)
         conn.send_request(self.shm_id, 0, Some(fd.as_fd()), |args| {
             args.push_u32(pool_id)?;
-            args.push_i32(shm_bytes as i32)
+            args.push_i32(shm_bytes_i32)
         })?;
 
         let buffer_id = conn.alloc_id()?;
@@ -312,6 +427,33 @@ impl WaylandOverlayManager {
     }
 }
 
+fn not_configured(output_name: &str) -> CoreError {
+    CoreError::BackendFailure {
+        backend: "wayland_overlay",
+        detail: format!("layer surface {output_name} is not configured"),
+    }
+}
+
+fn write_row(fd: &OwnedFd, row: &[u8], y: u32, stride_bytes: u32) -> Result<(), CoreError> {
+    let offset = u64::from(y).saturating_mul(u64::from(stride_bytes));
+    let written = pwrite(fd, row, offset).map_err(|err| CoreError::BackendFailure {
+        backend: "wayland_overlay",
+        detail: format!("pwrite shm failed: {err}"),
+    })?;
+    if written != row.len() {
+        return Err(CoreError::BackendFailure {
+            backend: "wayland_overlay",
+            detail: "short pwrite on overlay shm".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn argb8888_opaque_pixel(pixel: &[u8]) -> [u8; 4] {
+    debug_assert_eq!(pixel.len(), 4);
+    [pixel[2], pixel[1], pixel[0], 255]
+}
+
 /// Computes a valid premultiplied `ARGB8888` pixel for overlay dimming + warm tint.
 pub fn compute_premultiplied_argb8888(dimming: Permille, tint: RgbMultipliersPermille) -> u32 {
     // Combine software dimming opacity with gentle warm amber tint when blue < 1000.
@@ -333,16 +475,8 @@ pub fn compute_premultiplied_argb8888(dimming: Permille, tint: RgbMultipliersPer
     let tint_mix = u32::from(warmth_deficiency)
         .saturating_mul(1000u32.saturating_sub(u32::from(dimming.as_u16())))
         / 1000;
-    let r = (straight_r
-        .saturating_mul(tint_mix)
-        / 1000)
-        .saturating_mul(u32::from(alpha))
-        / 255;
-    let g = (straight_g
-        .saturating_mul(tint_mix)
-        / 1000)
-        .saturating_mul(u32::from(alpha))
-        / 255;
+    let r = (straight_r.saturating_mul(tint_mix) / 1000).saturating_mul(u32::from(alpha)) / 255;
+    let g = (straight_g.saturating_mul(tint_mix) / 1000).saturating_mul(u32::from(alpha)) / 255;
     let b = straight_b.saturating_mul(u32::from(alpha)) / 255;
 
     let r = r as u8;
@@ -374,5 +508,11 @@ mod tests {
         assert!(r <= a);
         assert!(g <= a);
         assert!(b <= a);
+    }
+
+    #[test]
+    fn rgba_pixel_becomes_opaque_argb_bytes() {
+        assert_eq!(argb8888_opaque_pixel(&[10, 20, 30, 40]), [30, 20, 10, 255]);
+        assert_eq!(argb8888_opaque_pixel(&[0, 0, 0, 0]), [0, 0, 0, 255]);
     }
 }

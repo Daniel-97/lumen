@@ -41,8 +41,6 @@ impl GpuContext {
             })?;
 
         let backend = adapter.get_info().backend;
-        let limits = adapter.limits();
-        let max_texture_dim = limits.max_texture_dimension_2d.min(MAX_TEXTURE_DIM);
 
         let (device, queue) = adapter
             .request_device(
@@ -59,6 +57,12 @@ impl GpuContext {
                 backend: "wgpu",
                 detail: format!("failed to create device: {err}"),
             })?;
+
+        // Use the limits actually granted to the device, not the adapter maxima.
+        let max_texture_dim = device
+            .limits()
+            .max_texture_dimension_2d
+            .min(MAX_TEXTURE_DIM);
 
         Ok(Self {
             device,

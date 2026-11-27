@@ -23,7 +23,10 @@ Porting concettuale di Dimmer Switch su **Linux Wayland**, compatibile al 100% c
 - **Funzioni brevi, piatte e leggibili:** Early return, nesting ridotto, separazione netta tra calcolo puro e I/O.
 
 ## Struttura a Fasi
-1. **Milestone 1 (Attuale):** Core puro + Controllo unificato luminosità hardware (`sysfs`/`logind` + `DDC/CI`) + Pianificatore Ultra-Dimming + Matematica Temperatura Colore / LUT / Shadow Boost.
-2. **Milestone 2:** Backend Wayland puro (`wlr-gamma-control`, overlay click-through `wlr-layer-shell` / XDG fallback) + HUD leggero.
-3. **Milestone 3:** Motore shader portabile (`wgpu`: Vulkan + fallback GLES3) con finestra "Cinema / E-reader" via PipeWire (`ashpd`).
+1. **Milestone 1 (Completata):** Core puro + Controllo unificato luminosità hardware (`sysfs`/`logind` + `DDC/CI`) + Pianificatore Ultra-Dimming + Matematica Temperatura Colore / LUT / Shadow Boost.
+2. **Milestone 2 (Completata):** Backend Wayland puro (`wlr-gamma-control`, overlay click-through `wlr-layer-shell` / XDG fallback) + HUD leggero.
+3. **Milestone 3 (In corso):** Motore shader portabile (`wgpu`: Vulkan + fallback GLES3) con modalità "Cinema / E-reader":
+   - `dimmer-gpu`: 7 filtri WGSL componibili, filter chain ping-pong e readback RGBA8.
+   - `wlr-screencopy` one-shot + presentazione layer-shell full-screen (`dimmer-cli cinema`).
+   - Da completare: cattura live per-finestra via PipeWire/`ashpd` (portale ScreenCast) e loop di presentazione con riciclo buffer.
 4. **Milestone 4:** Bridge opzionali via D-Bus per filtri in-place per singola finestra (KDE KWin, GNOME Mutter, Hyprland).

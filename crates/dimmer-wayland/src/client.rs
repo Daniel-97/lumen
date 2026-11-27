@@ -7,12 +7,16 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
 use dimmer_core::types::{CoreError, MAX_DISPLAYS};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::net::{RecvAncillaryBuffer, RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, recvmsg, sendmsg};
 
 use crate::wire::{WL_DISPLAY_ID, WireEncoder, WireMessage, WireReader, parse_next_message};
 
 /// Maximum globals buffered during registry enumeration.
 pub const MAX_GLOBALS: usize = 256;
+
+/// Maximum events buffered before the caller drains the queue.
+pub const MAX_EVENT_QUEUE: usize = 1024;
 
 /// Maximum bounded read iterations for a single roundtrip sync.
 const MAX_ROUNDTRIP_READS: usize = 128;
@@ -200,6 +204,18 @@ impl WaylandConnection {
         self.event_queue.pop_front()
     }
 
+    /// Puts a previously popped event back at the end of the queue, enforcing [`MAX_EVENT_QUEUE`].
+    pub fn requeue_event(&mut self, event: OwnedEvent) -> Result<(), CoreError> {
+        if self.event_queue.len() >= MAX_EVENT_QUEUE {
+            return Err(CoreError::CapacityExceeded {
+                resource: "wayland_event_queue",
+                limit: MAX_EVENT_QUEUE,
+            });
+        }
+        self.event_queue.push_back(event);
+        Ok(())
+    }
+
     /// Enumerates active `wl_output` objects and collects their names/modes via roundtrip.
     pub fn enumerate_outputs(&mut self) -> Result<Vec<WaylandOutputInfo>, CoreError> {
         let output_globals: Vec<RegistryGlobal> = self
@@ -286,6 +302,37 @@ impl WaylandConnection {
     pub fn read_events_once(&mut self) -> Result<(), CoreError> {
         self.read_into_buffer()?;
         self.parse_buffered_messages(0, &mut false)
+    }
+
+    /// Waits up to `timeout_ms` for socket readability, then dispatches one read.
+    pub fn read_events_once_timeout(&mut self, timeout_ms: u64) -> Result<(), CoreError> {
+        if timeout_ms == 0 {
+            return Err(CoreError::OutOfRange {
+                field: "wayland_poll_timeout_ms",
+                value: 0,
+                min: 1,
+                max: i64::MAX,
+            });
+        }
+
+        let timeout_ns = timeout_ms.saturating_mul(1_000_000);
+        let tv_sec = i64::try_from(timeout_ns / 1_000_000_000).unwrap_or(i64::MAX);
+        let tv_nsec = i64::try_from(timeout_ns % 1_000_000_000).unwrap_or(999_999_999);
+        let timeout = Timespec { tv_sec, tv_nsec };
+
+        let mut fds = [PollFd::new(&self.stream, PollFlags::IN)];
+        let ready = poll(&mut fds, Some(&timeout)).map_err(|err| CoreError::BackendFailure {
+            backend: "wayland",
+            detail: format!("poll failed: {err}"),
+        })?;
+        if ready == 0 {
+            return Err(CoreError::Timeout {
+                operation: "wayland_event",
+                timeout_ms,
+            });
+        }
+
+        self.read_events_once()
     }
 
     fn drain_queued_or_read_until_sync(

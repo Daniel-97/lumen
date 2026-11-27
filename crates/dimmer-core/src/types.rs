@@ -72,6 +72,13 @@ pub enum CoreError {
         /// Capability name.
         capability: &'static str,
     },
+    /// Operation exceeded its bounded timeout.
+    Timeout {
+        /// Operation name.
+        operation: &'static str,
+        /// Timeout in milliseconds.
+        timeout_ms: u64,
+    },
 }
 
 impl fmt::Display for CoreError {
@@ -92,6 +99,10 @@ impl fmt::Display for CoreError {
                 write!(f, "{backend} backend failure: {detail}")
             }
             Self::Unsupported { capability } => write!(f, "unsupported capability: {capability}"),
+            Self::Timeout {
+                operation,
+                timeout_ms,
+            } => write!(f, "{operation} timed out after {timeout_ms} ms"),
         }
     }
 }

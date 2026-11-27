@@ -4,4 +4,5 @@
 pub mod client;
 pub mod gamma;
 pub mod overlay;
+pub mod screencopy;
 pub mod wire;

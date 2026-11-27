@@ -202,10 +202,19 @@ impl FilterChain {
         width: u32,
         height: u32,
     ) -> Result<Self, CoreError> {
-        assert!(!filters.is_empty());
-        assert!(filters.len() <= crate::filters::MAX_FILTER_CHAIN_LEN);
-        assert!(width > 0 && width <= ctx.max_texture_dim);
-        assert!(height > 0 && height <= ctx.max_texture_dim);
+        if filters.is_empty() {
+            return Err(CoreError::Unsupported {
+                capability: "empty_filter_chain",
+            });
+        }
+        if filters.len() > crate::filters::MAX_FILTER_CHAIN_LEN {
+            return Err(CoreError::CapacityExceeded {
+                resource: "filter_chain",
+                limit: crate::filters::MAX_FILTER_CHAIN_LEN,
+            });
+        }
+        validate_dimension("filter_width_px", width, ctx.max_texture_dim)?;
+        validate_dimension("filter_height_px", height, ctx.max_texture_dim)?;
 
         let mut pipelines = Vec::with_capacity(filters.len());
         for kind in filters {
@@ -367,6 +376,18 @@ impl FilterChain {
 fn align_to(value: u32, alignment: u32) -> u32 {
     let mask = alignment.saturating_sub(1);
     (value.saturating_add(mask)) & !mask
+}
+
+fn validate_dimension(field: &'static str, value: u32, max: u32) -> Result<(), CoreError> {
+    if value == 0 || value > max {
+        return Err(CoreError::OutOfRange {
+            field,
+            value: i64::from(value),
+            min: 1,
+            max: i64::from(max),
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]

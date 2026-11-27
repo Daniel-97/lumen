@@ -1,5 +1,7 @@
 //! CLI & persistent Wayland daemon entrypoint for Dimmer Switch.
 
+mod cinema;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -12,6 +14,7 @@ use dimmer_core::service::DimmerService;
 use dimmer_core::types::{
     CoreError, DisplayId, DisplayRenderState, Kelvin, Permille, UnifiedBrightness, VisualPreset,
 };
+use dimmer_gpu::cinema::CinemaPreset;
 use dimmer_linux::composite::CompositePlatformAdapter;
 use dimmer_linux::compositor::probe_wayland_session;
 use dimmer_linux::ddc::DdcUtilAdapter;
@@ -42,6 +45,11 @@ enum CliCommand {
     Reset {
         display_id: String,
     },
+    Cinema {
+        display_id: String,
+        preset: CinemaPreset,
+        save_path: Option<PathBuf>,
+    },
     Help,
 }
 
@@ -61,7 +69,8 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             let brightness_raw = args[3]
                 .parse::<i16>()
                 .map_err(|err| format!("invalid brightness '{}': {err}", args[3]))?;
-            let brightness = UnifiedBrightness::try_new(brightness_raw).map_err(|e| e.to_string())?;
+            let brightness =
+                UnifiedBrightness::try_new(brightness_raw).map_err(|e| e.to_string())?;
 
             let kelvin = if let Some(k_arg) = args.get(4) {
                 let k_raw = k_arg
@@ -96,6 +105,33 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
                 display_id: args[2].clone(),
             })
         }
+        "cinema" => {
+            if args.len() < 4 {
+                return Err(
+                    "usage: dimmer-cli cinema <display_id> <preset> [--save <path.ppm>]".to_owned(),
+                );
+            }
+            let preset = CinemaPreset::from_name(&args[3]).ok_or_else(|| {
+                format!(
+                    "unknown cinema preset '{}' (neutral|night|ultradark|ereader|shadow|invert|crt|onebit|comic)",
+                    args[3]
+                )
+            })?;
+            let save_path = match args.iter().position(|arg| arg == "--save") {
+                Some(index) => {
+                    let path = args
+                        .get(index.saturating_add(1))
+                        .ok_or_else(|| "--save requires a destination path".to_owned())?;
+                    Some(PathBuf::from(path))
+                }
+                None => None,
+            };
+            Ok(CliCommand::Cinema {
+                display_id: args[2].clone(),
+                preset,
+                save_path,
+            })
+        }
         unknown => Err(format!("unknown command '{unknown}' (try --help)")),
     }
 }
@@ -119,7 +155,9 @@ fn print_usage() {
          \x20 daemon                                        Run persistent Wayland gamma/overlay service\n\
          \x20 set <display_id> <brightness> [kelvin]        Apply unified brightness (-950..1000)\n\
          \x20 preset <display_id> <name>                    Apply preset (neutral|night|ultradark|ereader|shadow)\n\
-         \x20 reset <display_id>                            Restore initial baseline brightness & neutral gamma"
+         \x20 reset <display_id>                            Restore initial baseline brightness & neutral gamma\n\
+         \x20 cinema <display_id> <preset> [--save <path>]  Capture, GPU-filter and present one full-screen frame\n\
+         \x20                                              Cinema presets: neutral|night|ultradark|ereader|shadow|invert|crt|onebit|comic"
     );
 }
 
@@ -136,13 +174,19 @@ fn baseline_file_path(id: &DisplayId) -> PathBuf {
     let safe_name: String = id
         .as_str()
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     runtime_base_dir().join(format!("dimmer-switch-baseline-{safe_name}"))
 }
 
 #[allow(unsafe_code)]
-fn install_shutdown_flag() -> Result<Arc<AtomicBool>, CoreError> {
+pub(crate) fn install_shutdown_flag() -> Result<Arc<AtomicBool>, CoreError> {
     const SIGINT: i32 = 2;
     const SIGTERM: i32 = 15;
     let flag = Arc::new(AtomicBool::new(false));
@@ -324,13 +368,15 @@ where
     let mut limited = (&stream).take(MAX_IPC_LINE_BYTES as u64);
     let mut line = String::new();
     let mut reader = BufReader::new(&mut limited);
-    let _ = reader.read_line(&mut line).map_err(|err| CoreError::BackendFailure {
-        backend: "ipc",
-        detail: format!("failed reading ipc command: {err}"),
-    })?;
+    let _ = reader
+        .read_line(&mut line)
+        .map_err(|err| CoreError::BackendFailure {
+            backend: "ipc",
+            detail: format!("failed reading ipc command: {err}"),
+        })?;
 
-    let response = dispatch_ipc_line(line.trim(), service)
-        .unwrap_or_else(|err| format!("ERR {err}\n"));
+    let response =
+        dispatch_ipc_line(line.trim(), service).unwrap_or_else(|err| format!("ERR {err}\n"));
 
     stream
         .write_all(response.as_bytes())
@@ -359,7 +405,9 @@ where
     match tokens[0] {
         "SET" => {
             if tokens.len() < 6 {
-                return Ok("ERR usage: SET <id> <brightness> <kelvin> <shadow> <ereader>\n".to_owned());
+                return Ok(
+                    "ERR usage: SET <id> <brightness> <kelvin> <shadow> <ereader>\n".to_owned(),
+                );
             }
             let id = DisplayId::try_new(tokens[1])?;
             let brightness = UnifiedBrightness::try_new(parse_i16(tokens[2], "brightness")?)?;
@@ -552,6 +600,11 @@ fn main() -> ExitCode {
             send_set_or_fallback(&display_id, &preset.to_state())
         }
         CliCommand::Reset { display_id } => send_reset_or_fallback(&display_id),
+        CliCommand::Cinema {
+            display_id,
+            preset,
+            save_path,
+        } => cinema::run(&display_id, preset, save_path.as_deref()),
     };
 
     match result {
@@ -608,5 +661,51 @@ mod tests {
                 kelvin: Kelvin::try_new(3200).unwrap_or(Kelvin::NEUTRAL),
             })
         );
+    }
+
+    #[test]
+    fn parses_cinema_with_and_without_save() {
+        let plain = vec![
+            "dimmer-cli".to_owned(),
+            "cinema".to_owned(),
+            "eDP-1".to_owned(),
+            "ereader".to_owned(),
+        ];
+        assert_eq!(
+            parse_args(&plain),
+            Ok(CliCommand::Cinema {
+                display_id: "eDP-1".to_owned(),
+                preset: CinemaPreset::EReader,
+                save_path: None,
+            })
+        );
+
+        let saved = vec![
+            "dimmer-cli".to_owned(),
+            "cinema".to_owned(),
+            "eDP-1".to_owned(),
+            "onebit".to_owned(),
+            "--save".to_owned(),
+            "/tmp/frame.ppm".to_owned(),
+        ];
+        assert_eq!(
+            parse_args(&saved),
+            Ok(CliCommand::Cinema {
+                display_id: "eDP-1".to_owned(),
+                preset: CinemaPreset::OneBit,
+                save_path: Some(PathBuf::from("/tmp/frame.ppm")),
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_cinema_preset() {
+        let args = vec![
+            "dimmer-cli".to_owned(),
+            "cinema".to_owned(),
+            "eDP-1".to_owned(),
+            "sepia".to_owned(),
+        ];
+        assert!(parse_args(&args).is_err());
     }
 }
