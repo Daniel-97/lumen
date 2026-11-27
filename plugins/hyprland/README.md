@@ -34,6 +34,28 @@ PKG_CONFIG_PATH=/path/to/hyprland-headers/share/pkgconfig make all
 hyprctl plugin load "$PWD/dimmer-hyprland.so"
 ```
 
+## Install script
+
+```bash
+# build + install in ~/.local/share/dimmer-switch/hyprland
+DIMMER_HYPRLAND_HEADERS=/path/to/headers scripts/install-hyprland-plugin.sh --install
+
+# load/unload/status
+scripts/install-hyprland-plugin.sh --load
+scripts/install-hyprland-plugin.sh --unload
+scripts/install-hyprland-plugin.sh --status
+scripts/install-hyprland-plugin.sh --uninstall
+```
+
+`DIMMER_HYPRLAND_HEADERS` deve puntare al prefisso che contiene
+`share/pkgconfig/hyprland.pc`; se `pkg-config --exists hyprland` funziona già,
+può essere omesso. Lo script non modifica la configurazione di Hyprland: per
+l’avvio automatico aggiungi manualmente:
+
+```ini
+exec-once = sh -c 'hyprctl plugin load "$HOME/.local/share/dimmer-switch/hyprland/dimmer-hyprland.so"'
+```
+
 ## Comandi
 
 ```text
