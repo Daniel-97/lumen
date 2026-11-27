@@ -1,10 +1,13 @@
 //! egui panel state and UI.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, RichText};
 
 use crate::backend::{ActiveFilter, FilterBackend, HyprlandBackend, WindowEntry};
+use crate::instance;
 
 const MIN_TRIAL_SECONDS: u64 = 3;
 const MAX_TRIAL_SECONDS: u64 = 60;
@@ -14,6 +17,7 @@ struct PendingTrial {
     address: String,
     label: String,
     preset: String,
+    total_seconds: u64,
     deadline: Instant,
 }
 
@@ -28,6 +32,8 @@ pub struct PanelApp {
     initial_active: Option<String>,
     pending: Option<PendingTrial>,
     search: String,
+    focus_search: bool,
+    show_requested: Arc<AtomicBool>,
     status: String,
     error: Option<String>,
     trial_seconds: u64,
@@ -35,7 +41,11 @@ pub struct PanelApp {
 }
 
 impl PanelApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, initial_active: Option<String>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        initial_active: Option<String>,
+        show_requested: Arc<AtomicBool>,
+    ) -> Self {
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
         let mut app = Self {
             backend: Box::new(HyprlandBackend::new()),
@@ -48,11 +58,16 @@ impl PanelApp {
             initial_active,
             pending: None,
             search: String::new(),
+            focus_search: false,
+            show_requested: Arc::clone(&show_requested),
             status: String::from("Pronto."),
             error: None,
             trial_seconds: 15,
             last_refresh: Instant::now(),
         };
+        if let Err(err) = instance::start_listener(show_requested, cc.egui_ctx.clone()) {
+            app.set_error("Single-instance", err);
+        }
         app.refresh_all();
         app
     }
@@ -150,6 +165,38 @@ impl PanelApp {
         self.filters.iter().find(|filter| filter.address == address)
     }
 
+    fn select_relative(&mut self, delta: isize) {
+        let visible: Vec<WindowEntry> = self
+            .windows
+            .iter()
+            .filter(|window| self.search.is_empty() || window.matches(&self.search))
+            .cloned()
+            .collect();
+        if visible.is_empty() {
+            return;
+        }
+
+        let current = self
+            .selected_address
+            .as_deref()
+            .and_then(|address| visible.iter().position(|window| window.address == address));
+        let next = match current {
+            Some(index) => index
+                .saturating_add_signed(delta)
+                .checked_rem(visible.len())
+                .unwrap_or(0),
+            None => 0,
+        };
+        let next_window = visible[next].clone();
+        self.selected_address = Some(next_window.address.clone());
+        if let Some(preset) = self
+            .filter_for(&next_window.address)
+            .map(|filter| filter.preset.clone())
+        {
+            self.selected_preset = Some(preset);
+        }
+    }
+
     fn expire_pending_if_needed(&mut self) {
         let Some(pending) = self.pending.as_ref() else {
             return;
@@ -189,6 +236,7 @@ impl PanelApp {
                     address: window.address.clone(),
                     label: window.label(),
                     preset: preset.clone(),
+                    total_seconds: self.trial_seconds,
                     deadline,
                 });
                 self.status = format!("Trial '{}' su {}.", preset, window.label());
@@ -231,6 +279,21 @@ impl PanelApp {
     }
 }
 
+fn preset_description(name: &str) -> &'static str {
+    match name {
+        "neutral" => "Nessuna alterazione.",
+        "night" => "Luce calda e attenuata per la sera.",
+        "ultradark" => "Luminosità molto bassa per ambienti bui.",
+        "ereader" => "Tono carta, basso contrasto, lettura prolungata.",
+        "shadow" => "Solleva le ombre nei video scuri.",
+        "invert" => "Inversione della luminanza.",
+        "crt" => "Scanline e fosfori da vecchio monitor.",
+        "onebit" => "Dithering bianco/nero a 1 bit.",
+        "comic" => "Posterizzazione con colori da fumetto.",
+        _ => "Filtro personalizzato.",
+    }
+}
+
 fn is_panel_window(window: &WindowEntry) -> bool {
     window.class.eq_ignore_ascii_case("Dimmer Switch")
         || window.title.contains("Dimmer Switch — filtri per finestra")
@@ -239,8 +302,30 @@ fn is_panel_window(window: &WindowEntry) -> bool {
 impl eframe::App for PanelApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if self.show_requested.swap(false, Ordering::SeqCst) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::R)) {
+            self.refresh_all();
+        }
+        if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::F)) {
+            self.focus_search = true;
+        }
+        if !ctx.egui_wants_keyboard_input() {
+            if ctx.input(|input| input.key_pressed(egui::Key::ArrowDown)) {
+                self.select_relative(1);
+            }
+            if ctx.input(|input| input.key_pressed(egui::Key::ArrowUp)) {
+                self.select_relative(-1);
+            }
+            if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::Enter)) {
+                self.apply_selected();
+            }
         }
 
         self.expire_pending_if_needed();
@@ -286,8 +371,17 @@ impl eframe::App for PanelApp {
             .default_size(330.0)
             .show(ui, |ui| {
                 ui.heading("Finestre");
-                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Cerca classe o titolo"));
+                let search = ui.add(
+                    egui::TextEdit::singleline(&mut self.search).hint_text("Cerca classe o titolo"),
+                );
+                if self.focus_search {
+                    search.request_focus();
+                    self.focus_search = false;
+                }
                 ui.separator();
+                if self.windows.is_empty() {
+                    ui.label(RichText::new("Nessuna finestra disponibile.").weak());
+                }
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for window in &self.windows {
                         if !self.search.is_empty() && !window.matches(&self.search) {
@@ -356,6 +450,9 @@ impl eframe::App for PanelApp {
                         }
                     }
                 });
+                if let Some(preset) = &self.selected_preset {
+                    ui.label(RichText::new(preset_description(preset)).small().weak());
+                }
             }
 
             ui.add_space(8.0);
@@ -376,13 +473,19 @@ impl eframe::App for PanelApp {
                     let remaining = pending
                         .deadline
                         .saturating_duration_since(Instant::now())
-                        .as_secs();
+                        .as_secs_f32();
+                    let total = pending.total_seconds.max(1) as f32;
+                    let fraction = (remaining / total).clamp(0.0, 1.0);
+                    ui.add(
+                        egui::ProgressBar::new(fraction).text(format!(
+                            "Trial '{}' — {remaining:.1}s",
+                            pending.preset
+                        )),
+                    );
                     ui.label(
-                        RichText::new(format!(
-                            "Trial '{}' su {} — {}s",
-                            pending.preset, pending.label, remaining
-                        ))
-                        .color(Color32::LIGHT_YELLOW),
+                        RichText::new(format!("su {}", pending.label))
+                            .small()
+                            .weak(),
                     );
                     if ui.button("Tieni").clicked() {
                         self.keep_pending();
@@ -422,6 +525,11 @@ impl eframe::App for PanelApp {
 
             ui.separator();
             ui.label(RichText::new(&self.status).weak());
+            ui.label(
+                RichText::new("Esc chiude · Ctrl+Enter applica · Ctrl+F cerca · Ctrl+R aggiorna")
+                    .small()
+                    .weak(),
+            );
             if let Some(error) = &self.error {
                 ui.colored_label(Color32::from_rgb(255, 140, 140), error);
             }

@@ -28,6 +28,18 @@ bind = SUPER, D, exec, /percorso/al/repo/target/release/dimmer-panel
 In alternativa, compila con `cargo build --release -p dimmer-panel` e usa il
 percorso del binario.
 
+Una seconda invocazione non apre una nuova finestra: invia un comando
+all’istanza già attiva e la porta in primo piano (socket
+`$XDG_RUNTIME_DIR/dimmer-panel.sock`).
+
+## Tastiera
+
+- `Ctrl+Enter`: applica il preset selezionato
+- `Ctrl+F`: focus sulla ricerca
+- `Ctrl+R`: aggiorna finestre/filtri
+- `Esc`: chiude il pannello (il trial eventualmente attivo viene ripristinato
+  dal timer del plugin)
+
 ## Note
 
 - La UI è una finestra normale, non un layer-shell: è il punto di partenza

@@ -42,10 +42,13 @@ dell’app originale.
 
 - Pannello egui/eframe, finestra normale.
 - Lista finestre con ricerca, finestra attiva evidenziata.
-- Preset dinamici dal plugin.
-- Trial 15s configurabile 3–60s, Keep/Revert.
+- Preset dinamici dal plugin + descrizione del preset selezionato.
+- Trial 15s configurabile 3–60s, Keep/Revert con barra di avanzamento.
 - Filtri attivi con rimozione singola o totale.
 - Auto-load del plugin installato (`$XDG_DATA_HOME/dimmer-switch/hyprland/…`).
+- Singola istanza: una seconda apertura porta in primo piano il pannello
+  esistente.
+- Tastiera: `Ctrl+Enter`, `Ctrl+F`, `Ctrl+R`, `Esc`.
 
 ## Fuori dall’MVP
 
