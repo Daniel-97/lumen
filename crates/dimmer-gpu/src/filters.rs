@@ -24,31 +24,97 @@ pub enum FilterKind {
     Comic,
 }
 
+/// Metadata for one filter implementation.
+#[derive(Debug, Clone, Copy)]
+pub struct FilterSpec {
+    /// Filter variant.
+    pub kind: FilterKind,
+    /// Stable lowercase name.
+    pub name: &'static str,
+    /// WGSL fragment shader source.
+    pub fragment: &'static str,
+    /// WGSL fragment entry point.
+    pub entry_point: &'static str,
+}
+
+/// Registry of every implemented filter.
+///
+/// To add a filter: add a [`FilterKind`] variant, a `.wgsl` file in
+/// `src/shaders/`, one entry here, and (optionally) a preset in
+/// `cinema::preset`. To remove one, remove those items.
+pub const FILTER_SPECS: &[FilterSpec] = &[
+    FilterSpec {
+        kind: FilterKind::ColorAdjust,
+        name: "color_adjust",
+        fragment: crate::shaders::COLOR_ADJUST_FRAG,
+        entry_point: "fs_color_adjust",
+    },
+    FilterSpec {
+        kind: FilterKind::EReader,
+        name: "ereader",
+        fragment: crate::shaders::EREADER_FRAG,
+        entry_point: "fs_ereader",
+    },
+    FilterSpec {
+        kind: FilterKind::ShadowBoost,
+        name: "shadow_boost",
+        fragment: crate::shaders::SHADOW_BOOST_FRAG,
+        entry_point: "fs_shadow_boost",
+    },
+    FilterSpec {
+        kind: FilterKind::SmartInvert,
+        name: "smart_invert",
+        fragment: crate::shaders::SMART_INVERT_FRAG,
+        entry_point: "fs_smart_invert",
+    },
+    FilterSpec {
+        kind: FilterKind::Crt,
+        name: "crt",
+        fragment: crate::shaders::CRT_FRAG,
+        entry_point: "fs_crt",
+    },
+    FilterSpec {
+        kind: FilterKind::OneBit,
+        name: "onebit",
+        fragment: crate::shaders::ONEBIT_FRAG,
+        entry_point: "fs_onebit",
+    },
+    FilterSpec {
+        kind: FilterKind::Comic,
+        name: "comic",
+        fragment: crate::shaders::COMIC_FRAG,
+        entry_point: "fs_comic",
+    },
+];
+
 impl FilterKind {
-    /// Returns the WGSL fragment shader source for this filter.
-    pub const fn frag_source(self) -> &'static str {
-        match self {
-            Self::ColorAdjust => crate::shaders::COLOR_ADJUST_FRAG,
-            Self::EReader => crate::shaders::EREADER_FRAG,
-            Self::ShadowBoost => crate::shaders::SHADOW_BOOST_FRAG,
-            Self::SmartInvert => crate::shaders::SMART_INVERT_FRAG,
-            Self::Crt => crate::shaders::CRT_FRAG,
-            Self::OneBit => crate::shaders::ONEBIT_FRAG,
-            Self::Comic => crate::shaders::COMIC_FRAG,
+    /// Iterates every filter registered in [`FILTER_SPECS`].
+    pub fn all() -> impl Iterator<Item = Self> {
+        FILTER_SPECS.iter().map(|spec| spec.kind)
+    }
+
+    /// Returns the registry entry for this filter.
+    pub fn spec(self) -> &'static FilterSpec {
+        if let Some(spec) = FILTER_SPECS.iter().find(|spec| spec.kind == self) {
+            return spec;
         }
+        debug_assert!(false, "filter kind missing from FILTER_SPECS");
+        &FILTER_SPECS[0]
+    }
+
+    /// Stable lowercase filter name.
+    pub fn name(self) -> &'static str {
+        self.spec().name
+    }
+
+    /// Returns the WGSL fragment shader source for this filter.
+    pub fn frag_source(self) -> &'static str {
+        self.spec().fragment
     }
 
     /// Returns the fragment entry point function name for this filter.
-    pub const fn entry_point(self) -> &'static str {
-        match self {
-            Self::ColorAdjust => "fs_color_adjust",
-            Self::EReader => "fs_ereader",
-            Self::ShadowBoost => "fs_shadow_boost",
-            Self::SmartInvert => "fs_smart_invert",
-            Self::Crt => "fs_crt",
-            Self::OneBit => "fs_onebit",
-            Self::Comic => "fs_comic",
-        }
+    pub fn entry_point(self) -> &'static str {
+        self.spec().entry_point
     }
 }
 
@@ -163,5 +229,21 @@ mod tests {
         assert_eq!(p.shadow_boost, 0.0);
         assert_eq!(p.ereader, 0.0);
         assert_eq!(p.crt_intensity, 0.0);
+    }
+
+    #[test]
+    fn filter_registry_is_consistent() {
+        let mut names = Vec::new();
+        for spec in FILTER_SPECS {
+            assert!(!spec.name.is_empty());
+            assert!(!spec.fragment.is_empty());
+            assert!(!spec.entry_point.is_empty());
+            assert!(!names.contains(&spec.name), "duplicate filter name: {}", spec.name);
+            names.push(spec.name);
+            assert_eq!(spec.kind.spec().name, spec.name);
+            assert_eq!(spec.kind.frag_source(), spec.fragment);
+            assert_eq!(spec.kind.entry_point(), spec.entry_point);
+        }
+        assert_eq!(FilterKind::all().count(), FILTER_SPECS.len());
     }
 }

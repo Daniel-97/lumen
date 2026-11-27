@@ -68,9 +68,10 @@ enum CliCommand {
         trial_seconds: Option<u64>,
     },
     HyprlandWindows,
+    HyprlandPresets,
     HyprlandFilter {
         query: String,
-        preset: CinemaPreset,
+        preset: String,
         trial_seconds: Option<u64>,
     },
     HyprlandClear {
@@ -199,6 +200,7 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             })
         }
         "hyprland-windows" | "hyprland-list" => Ok(CliCommand::HyprlandWindows),
+        "hyprland-presets" | "hyprland-filters" => Ok(CliCommand::HyprlandPresets),
         "hyprland-filter" => {
             if args.len() < 4 {
                 return Err(
@@ -206,7 +208,10 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
                         .to_owned(),
                 );
             }
-            let preset = parse_cinema_preset(&args[3])?;
+            let preset = args[3].clone();
+            if preset.is_empty() || preset.contains(char::is_whitespace) {
+                return Err(format!("invalid hyprland preset '{}'", args[3]));
+            }
             Ok(CliCommand::HyprlandFilter {
                 query: args[2].clone(),
                 preset,
@@ -276,6 +281,7 @@ fn print_usage() {
          \x20 cinema-live <query> <preset>                    Live-filter a window full-screen\n\
          \x20                                              Trial: [--trial <seconds> | --no-trial]\n\
          \x20 hyprland-windows                              List Hyprland windows (address, class, title)\n\
+         \x20 hyprland-presets                              List presets exposed by the loaded plugin\n\
          \x20 hyprland-filter <query> <preset>              Apply a filter to one window (in-place plugin)\n\
          \x20                                              Trial: [--trial <seconds> | --no-trial]\n\
          \x20 hyprland-clear [query]                        Clear one or all Hyprland window filters\n\
@@ -786,11 +792,12 @@ fn main() -> ExitCode {
             trial_seconds,
         } => cinema::run_live(&query, preset, trial_seconds),
         CliCommand::HyprlandWindows => hyprland::list_windows(),
+        CliCommand::HyprlandPresets => hyprland::list_presets(),
         CliCommand::HyprlandFilter {
             query,
             preset,
             trial_seconds,
-        } => hyprland::apply(&query, preset, trial_seconds),
+        } => hyprland::apply(&query, &preset, trial_seconds),
         CliCommand::HyprlandClear { query } => hyprland::clear(query.as_deref()),
         CliCommand::Confirm => failsafe::confirm_active_trial(),
         CliCommand::Windows => windows::run(),
@@ -1074,10 +1081,13 @@ mod tests {
             parse_args(&filter),
             Ok(CliCommand::HyprlandFilter {
                 query: "0x1234".to_owned(),
-                preset: CinemaPreset::EReader,
+                preset: "ereader".to_owned(),
                 trial_seconds: None,
             })
         );
+
+        let presets = vec!["dimmer-cli".to_owned(), "hyprland-presets".to_owned()];
+        assert_eq!(parse_args(&presets), Ok(CliCommand::HyprlandPresets));
 
         let clear = vec![
             "dimmer-cli".to_owned(),

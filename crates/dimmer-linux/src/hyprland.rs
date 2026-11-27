@@ -14,18 +14,8 @@ pub const MAX_HYPRCTL_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum trial duration accepted by the plugin.
 pub const MAX_TRIAL_SECONDS: u64 = 300;
 
-/// Presets implemented by the Hyprland plugin.
-pub const SUPPORTED_PRESETS: [&str; 9] = [
-    "neutral",
-    "night",
-    "ultradark",
-    "ereader",
-    "shadow",
-    "invert",
-    "crt",
-    "onebit",
-    "comic",
-];
+/// Maximum presets accepted from the plugin.
+pub const MAX_HYPRLAND_PRESETS: usize = 64;
 
 /// One Hyprland client window as reported by `hyprctl clients -j`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,6 +134,24 @@ impl HyprlandController {
         })
     }
 
+    /// Returns the preset names exposed by the loaded plugin.
+    pub fn list_presets(&self) -> Result<Vec<String>, CoreError> {
+        let output = run_hyprctl(&["dimmer", "presets"])?;
+        let presets: Vec<String> = output
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with("dimmer:"))
+            .map(str::to_owned)
+            .collect();
+        if presets.len() > MAX_HYPRLAND_PRESETS {
+            return Err(CoreError::CapacityExceeded {
+                resource: "hyprland_presets",
+                limit: MAX_HYPRLAND_PRESETS,
+            });
+        }
+        Ok(presets)
+    }
+
     /// Applies `preset` to the window identified by `selector`.
     pub fn apply_filter(
         &self,
@@ -156,7 +164,8 @@ impl HyprlandController {
                 reason: "hyprland_selector",
             });
         }
-        if !SUPPORTED_PRESETS.contains(&preset) {
+        let available = self.list_presets()?;
+        if !available.iter().any(|known| known.eq_ignore_ascii_case(preset)) {
             return Err(CoreError::BackendFailure {
                 backend: "hyprland",
                 detail: format!("unsupported filter preset: {preset}"),

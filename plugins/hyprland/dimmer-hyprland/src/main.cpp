@@ -35,6 +35,8 @@
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopTimer.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
+
+#include "filters.hpp"
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/Shader.hpp>
@@ -75,89 +77,6 @@ void main() {
 std::string toLower(std::string value) {
     std::ranges::transform(value, value.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return value;
-}
-
-std::string filterBody(const std::string& preset) {
-    if (preset == "neutral")
-        return "vec3 result = src.rgb;";
-    if (preset == "night")
-        return R"(
-        vec3 result = src.rgb * 0.82;
-        result = mix(result, result * vec3(1.0, 0.85, 0.65), 0.55);
-        float lum = dot(result, vec3(0.2126, 0.7152, 0.0722));
-        result = mix(vec3(lum), result, 0.90);
-        )";
-    if (preset == "ultradark")
-        return "vec3 result = src.rgb * 0.18;";
-    if (preset == "ereader")
-        return R"(
-        float lum = dot(src.rgb, vec3(0.2126, 0.7152, 0.0722));
-        float compressed = 0.04 + lum * (0.96 - 0.04);
-        vec3 ink = vec3(0.20, 0.16, 0.12);
-        vec3 paper = vec3(0.94, 0.90, 0.82);
-        vec3 result = mix(ink, paper, compressed);
-        )";
-    if (preset == "shadow")
-        return "vec3 result = pow(clamp(src.rgb, 0.0, 1.0), vec3(0.55));";
-    if (preset == "invert")
-        return "vec3 result = vec3(1.0) - src.rgb;";
-    if (preset == "crt")
-        return R"(
-        vec3 result = src.rgb;
-        float scanline = sin(v_texcoord.y * float(textureSize(tex, 0).y) * 3.14159) * 0.5 + 0.5;
-        result *= 1.0 - 0.3 * (1.0 - scanline);
-        result *= 1.0 + 0.15 * smoothstep(0.6, 1.0, dot(result, vec3(0.299, 0.587, 0.114)));
-        )";
-    if (preset == "onebit")
-        return R"(
-        float lum = dot(src.rgb, vec3(0.2126, 0.7152, 0.0722));
-        ivec2 p = ivec2(v_texcoord * vec2(textureSize(tex, 0)));
-        int idx = (p.y & 3) * 4 + (p.x & 3);
-        float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0,
-                                    12.0, 4.0, 14.0, 6.0,
-                                    3.0, 11.0, 1.0, 9.0,
-                                    15.0, 7.0, 13.0, 5.0);
-        float threshold = (bayer[idx] + 0.5) / 16.0;
-        vec3 result = vec3(lum > threshold ? 1.0 : 0.0);
-        )";
-    if (preset == "comic")
-        return R"(
-        float levels = 5.0;
-        vec3 result = floor(src.rgb * levels + 0.5) / levels;
-        )";
-    return "vec3 result = src.rgb;";
-}
-
-std::string buildFragmentShader(const std::string& preset) {
-    return std::string{"#version 320 es\n"
-                       "precision highp float;\n"
-                       "in vec2 v_texcoord;\n"
-                       "layout(location = 0) out vec4 fragColor;\n"
-                       "uniform sampler2D tex;\n"
-                       "uniform vec2 windowTopLeft;\n"
-                       "uniform vec2 windowBottomRight;\n"
-                       "uniform float radius;\n"
-                       "uniform float roundingPower;\n"
-                       "float roundedMask(vec2 uv) {\n"
-                       "    vec2 size = windowBottomRight - windowTopLeft;\n"
-                       "    vec2 p = windowTopLeft + uv * size;\n"
-                       "    vec2 halfSize = size * 0.5;\n"
-                       "    vec2 q = abs(p - halfSize) - (halfSize - vec2(radius));\n"
-                       "    float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;\n"
-                       "    return radius <= 0.5 ? 1.0 : 1.0 - smoothstep(-1.0, 0.0, d);\n"
-                       "}\n"
-                       "void main() {\n"
-                       "    vec4 src = texture(tex, v_texcoord);\n"} +
-        filterBody(preset) +
-        "\n    float mask = roundedMask(v_texcoord);\n"
-        "    float alpha = src.a * mask;\n"
-        "    fragColor = vec4(clamp(result, 0.0, 1.0) * alpha, alpha);\n"
-        "}\n";
-}
-
-bool knownPreset(const std::string& preset) {
-    static const std::vector<std::string> PRESETS = {"neutral", "night", "ultradark", "ereader", "shadow", "invert", "crt", "onebit", "comic"};
-    return std::ranges::find(PRESETS, preset) != PRESETS.end();
 }
 
 class CDimmerTransformer : public Render::IWindowTransformer {
@@ -293,8 +212,14 @@ class CDimmerTransformer : public Render::IWindowTransformer {
 
   private:
     bool compileShader() {
+        const auto FILTER = findFilterShader(m_preset);
+        if (!FILTER) {
+            m_active = false;
+            return false;
+        }
+
         auto shader = Hyprutils::Memory::makeShared<CShader>();
-        if (!shader->createProgram(VERTEX_SHADER, buildFragmentShader(m_preset), true, false)) {
+        if (!shader->createProgram(VERTEX_SHADER, buildFragmentShader(*FILTER), true, false)) {
             m_active = false;
             return false;
         }
@@ -405,6 +330,15 @@ IPC::Socket1::SResponse handleDimmer(const IPC::Socket1::SRequest& request) {
         return IPC::Socket1::SResponse("dimmer: confirmed\n");
     }
 
+    if (ACTION == "presets") {
+        std::string result;
+        for (const auto NAME : filterShaderNames()) {
+            result += NAME;
+            result += '\n';
+        }
+        return IPC::Socket1::SResponse(result.empty() ? "dimmer: no presets\n" : result);
+    }
+
     if (ACTION == "list") {
         std::string result;
         for (auto it = g_states.begin(); it != g_states.end();) {
@@ -429,7 +363,7 @@ IPC::Socket1::SResponse handleDimmer(const IPC::Socket1::SRequest& request) {
 
     const auto& SELECTOR = tokens[2];
     const auto  PRESET   = toLower(tokens[3]);
-    if (!knownPreset(PRESET))
+    if (!findFilterShader(PRESET))
         return IPC::Socket1::SResponse("dimmer: unknown preset\n");
 
     int trialSeconds = DEFAULT_TRIAL_SECONDS;

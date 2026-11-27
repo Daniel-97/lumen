@@ -56,6 +56,21 @@ l’avvio automatico aggiungi manualmente:
 exec-once = sh -c 'hyprctl plugin load "$HOME/.local/share/dimmer-switch/hyprland/dimmer-hyprland.so"'
 ```
 
+## Aggiungere o rimuovere un filtro
+
+I filtri del plugin sono in un’unica registry in `src/filters.cpp`.
+
+**Aggiungere un filtro:**
+
+1. aggiungi una voce a `FILTERS` in `src/filters.cpp` con nome univoco e corpo
+   GLSL che dichiara `vec3 result`;
+2. ricompila il plugin (`make all` o `hyprpm reload`).
+
+Non serve modificare la CLI Rust: `hyprctl dimmer presets` espone la lista e
+`dimmer-cli hyprland-presets` la legge dal plugin.
+
+**Rimuovere un filtro:** elimina la sua voce da `FILTERS` e ricompila.
+
 ## Comandi
 
 ```text
@@ -66,8 +81,9 @@ hyprctl dimmer list
 ```
 
 - `selector`: `active`, indirizzo Hyprland (`0x...`), `class` o `title`.
-- `preset`: `neutral`, `night`, `ultradark`, `ereader`, `shadow`, `invert`,
-  `crt`, `onebit`, `comic`.
+- `preset`: la lista corrente si ottiene con `hyprctl dimmer presets` (oggi:
+  `neutral`, `night`, `ultradark`, `ereader`, `shadow`, `invert`, `crt`,
+  `onebit`, `comic`).
 - `trial_seconds`: default `15`; `0` applica senza trial.
 - Se il trial scade senza `confirm`, il timer interno disattiva il filtro e
   forza un danno full-window, quindi la finestra torna normale tutta insieme.

@@ -4,7 +4,6 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dimmer_core::types::CoreError;
-use dimmer_gpu::cinema::CinemaPreset;
 use dimmer_linux::hyprland::HyprlandController;
 
 use crate::failsafe::{Trial, TrialOutcome};
@@ -39,10 +38,23 @@ pub fn list_windows() -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Lists the filter presets exposed by the loaded Hyprland plugin.
+pub fn list_presets() -> Result<(), CoreError> {
+    let presets = HyprlandController::new().list_presets()?;
+    if presets.is_empty() {
+        println!("No presets reported by the Hyprland plugin.");
+        return Ok(());
+    }
+    for preset in presets {
+        println!("{preset}");
+    }
+    Ok(())
+}
+
 /// Applies `preset` to the matching Hyprland window with a CLI-side trial.
 pub fn apply(
     query: &str,
-    preset: CinemaPreset,
+    preset: &str,
     trial_seconds: Option<u64>,
 ) -> Result<(), CoreError> {
     let controller = HyprlandController::new();
@@ -51,8 +63,8 @@ pub fn apply(
 
     let seconds = trial_seconds.unwrap_or(0);
     let trial = trial_seconds.map(Trial::start).transpose()?;
-    controller.apply_filter(&window.address, preset.name(), seconds)?;
-    println!("Filter '{}' applied to {}.", preset.name(), window.label());
+    controller.apply_filter(&window.address, preset, seconds)?;
+    println!("Filter '{preset}' applied to {}.", window.label());
 
     let Some(trial) = trial else {
         controller.confirm_filter()?;

@@ -27,49 +27,160 @@ pub enum CinemaPreset {
     Comic,
 }
 
+/// Metadata for one Cinema preset.
+#[derive(Debug, Clone, Copy)]
+pub struct PresetSpec {
+    /// Preset variant.
+    pub preset: CinemaPreset,
+    /// Stable lowercase CLI name.
+    pub name: &'static str,
+    /// Filter applied by this preset.
+    pub filter: FilterKind,
+    /// Uniform parameter builder.
+    pub params: fn(u32, u32) -> FilterParamsGpu,
+}
+
+/// Registry of every Cinema preset.
+///
+/// To add a preset: add a [`CinemaPreset`] variant and one entry here. To remove
+/// one, remove those items. The CLI discovers names through [`CinemaPreset::all`].
+pub const PRESET_SPECS: &[PresetSpec] = &[
+    PresetSpec {
+        preset: CinemaPreset::Neutral,
+        name: "neutral",
+        filter: FilterKind::ColorAdjust,
+        params: neutral_params,
+    },
+    PresetSpec {
+        preset: CinemaPreset::NightReading,
+        name: "night",
+        filter: FilterKind::ColorAdjust,
+        params: night_params,
+    },
+    PresetSpec {
+        preset: CinemaPreset::UltraDark,
+        name: "ultradark",
+        filter: FilterKind::ColorAdjust,
+        params: ultradark_params,
+    },
+    PresetSpec {
+        preset: CinemaPreset::EReader,
+        name: "ereader",
+        filter: FilterKind::EReader,
+        params: ereader_params,
+    },
+    PresetSpec {
+        preset: CinemaPreset::ShadowBoost,
+        name: "shadow",
+        filter: FilterKind::ShadowBoost,
+        params: shadow_params,
+    },
+    PresetSpec {
+        preset: CinemaPreset::SmartInvert,
+        name: "invert",
+        filter: FilterKind::SmartInvert,
+        params: invert_params,
+    },
+    PresetSpec {
+        preset: CinemaPreset::Crt,
+        name: "crt",
+        filter: FilterKind::Crt,
+        params: crt_params,
+    },
+    PresetSpec {
+        preset: CinemaPreset::OneBit,
+        name: "onebit",
+        filter: FilterKind::OneBit,
+        params: onebit_params,
+    },
+    PresetSpec {
+        preset: CinemaPreset::Comic,
+        name: "comic",
+        filter: FilterKind::Comic,
+        params: comic_params,
+    },
+];
+
+fn neutral_params(width_px: u32, height_px: u32) -> FilterParamsGpu {
+    FilterParamsGpu::neutral(width_px, height_px)
+}
+
+fn night_params(width_px: u32, height_px: u32) -> FilterParamsGpu {
+    let mut params = FilterParamsGpu::neutral(width_px, height_px);
+    params.brightness = 0.82;
+    params.temperature_shift = 0.55;
+    params.saturation = 0.90;
+    params
+}
+
+fn ultradark_params(width_px: u32, height_px: u32) -> FilterParamsGpu {
+    let mut params = FilterParamsGpu::neutral(width_px, height_px);
+    params.brightness = 0.18;
+    params
+}
+
+fn ereader_params(width_px: u32, height_px: u32) -> FilterParamsGpu {
+    let mut params = FilterParamsGpu::neutral(width_px, height_px);
+    params.ereader = 1.0;
+    params
+}
+
+fn shadow_params(width_px: u32, height_px: u32) -> FilterParamsGpu {
+    let mut params = FilterParamsGpu::neutral(width_px, height_px);
+    params.shadow_boost = 1.0;
+    params
+}
+
+fn invert_params(width_px: u32, height_px: u32) -> FilterParamsGpu {
+    let mut params = FilterParamsGpu::neutral(width_px, height_px);
+    params.smart_invert = 1.0;
+    params
+}
+
+fn crt_params(width_px: u32, height_px: u32) -> FilterParamsGpu {
+    let mut params = FilterParamsGpu::neutral(width_px, height_px);
+    params.crt_intensity = 1.0;
+    params
+}
+
+fn onebit_params(width_px: u32, height_px: u32) -> FilterParamsGpu {
+    let mut params = FilterParamsGpu::neutral(width_px, height_px);
+    params.onebit_threshold = 1.0;
+    params
+}
+
+fn comic_params(width_px: u32, height_px: u32) -> FilterParamsGpu {
+    let mut params = FilterParamsGpu::neutral(width_px, height_px);
+    params.comic_intensity = 1.0;
+    params
+}
+
 impl CinemaPreset {
-    /// Every preset, in stable CLI order.
-    pub const ALL: [Self; 9] = [
-        Self::Neutral,
-        Self::NightReading,
-        Self::UltraDark,
-        Self::EReader,
-        Self::ShadowBoost,
-        Self::SmartInvert,
-        Self::Crt,
-        Self::OneBit,
-        Self::Comic,
-    ];
+    /// Iterates every preset registered in [`PRESET_SPECS`].
+    pub fn all() -> impl Iterator<Item = Self> {
+        PRESET_SPECS.iter().map(|spec| spec.preset)
+    }
+
+    /// Returns the registry entry for this preset.
+    pub fn spec(self) -> &'static PresetSpec {
+        if let Some(spec) = PRESET_SPECS.iter().find(|spec| spec.preset == self) {
+            return spec;
+        }
+        debug_assert!(false, "cinema preset missing from PRESET_SPECS");
+        &PRESET_SPECS[0]
+    }
 
     /// Stable lowercase CLI name.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Neutral => "neutral",
-            Self::NightReading => "night",
-            Self::UltraDark => "ultradark",
-            Self::EReader => "ereader",
-            Self::ShadowBoost => "shadow",
-            Self::SmartInvert => "invert",
-            Self::Crt => "crt",
-            Self::OneBit => "onebit",
-            Self::Comic => "comic",
-        }
+    pub fn name(self) -> &'static str {
+        self.spec().name
     }
 
     /// Parses a stable lowercase CLI name.
     pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "neutral" => Some(Self::Neutral),
-            "night" => Some(Self::NightReading),
-            "ultradark" => Some(Self::UltraDark),
-            "ereader" => Some(Self::EReader),
-            "shadow" => Some(Self::ShadowBoost),
-            "invert" => Some(Self::SmartInvert),
-            "crt" => Some(Self::Crt),
-            "onebit" => Some(Self::OneBit),
-            "comic" => Some(Self::Comic),
-            _ => None,
-        }
+        PRESET_SPECS
+            .iter()
+            .find(|spec| spec.name == name)
+            .map(|spec| spec.preset)
     }
 
     /// Maps a core domain preset onto its Cinema equivalent.
@@ -85,47 +196,9 @@ impl CinemaPreset {
 
     /// Builds the bounded filter recipe for a `width_px` x `height_px` frame.
     pub fn recipe(self, width_px: u32, height_px: u32) -> FilterRecipe {
-        let mut params = FilterParamsGpu::neutral(width_px, height_px);
-
-        let kind = match self {
-            Self::Neutral => FilterKind::ColorAdjust,
-            Self::NightReading => {
-                params.brightness = 0.82;
-                params.temperature_shift = 0.55;
-                params.saturation = 0.90;
-                FilterKind::ColorAdjust
-            }
-            Self::UltraDark => {
-                params.brightness = 0.18;
-                FilterKind::ColorAdjust
-            }
-            Self::EReader => {
-                params.ereader = 1.0;
-                FilterKind::EReader
-            }
-            Self::ShadowBoost => {
-                params.shadow_boost = 1.0;
-                FilterKind::ShadowBoost
-            }
-            Self::SmartInvert => {
-                params.smart_invert = 1.0;
-                FilterKind::SmartInvert
-            }
-            Self::Crt => {
-                params.crt_intensity = 1.0;
-                FilterKind::Crt
-            }
-            Self::OneBit => {
-                params.onebit_threshold = 1.0;
-                FilterKind::OneBit
-            }
-            Self::Comic => {
-                params.comic_intensity = 1.0;
-                FilterKind::Comic
-            }
-        };
-
-        FilterRecipe::single(kind, params)
+        let spec = self.spec();
+        let params = (spec.params)(width_px, height_px);
+        FilterRecipe::single(spec.filter, params)
     }
 }
 
@@ -186,7 +259,7 @@ mod tests {
 
     #[test]
     fn preset_names_roundtrip() {
-        for preset in CinemaPreset::ALL {
+        for preset in CinemaPreset::all() {
             assert_eq!(CinemaPreset::from_name(preset.name()), Some(preset));
         }
         assert_eq!(CinemaPreset::from_name("nope"), None);
@@ -194,7 +267,7 @@ mod tests {
 
     #[test]
     fn every_preset_builds_a_bounded_recipe() {
-        for preset in CinemaPreset::ALL {
+        for preset in CinemaPreset::all() {
             let recipe = preset.recipe(1920, 1080);
             assert!(!recipe.is_empty());
             assert_eq!(recipe.len(), 1);
@@ -227,6 +300,19 @@ mod tests {
         for (preset, kind) in cases {
             assert_eq!(preset.recipe(2, 2).filters(), &[kind]);
         }
+    }
+
+    #[test]
+    fn preset_registry_is_consistent() {
+        let mut names = Vec::new();
+        for spec in PRESET_SPECS {
+            assert!(!spec.name.is_empty());
+            assert!(!names.contains(&spec.name), "duplicate preset name: {}", spec.name);
+            names.push(spec.name);
+            assert_eq!(spec.preset.name(), spec.name);
+            assert!(!spec.preset.recipe(2, 2).is_empty());
+        }
+        assert_eq!(CinemaPreset::all().count(), PRESET_SPECS.len());
     }
 
     #[test]
