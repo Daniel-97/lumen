@@ -59,6 +59,14 @@ dimmer-cli confirm
 dimmer-cli hyprland-clear
 ```
 
+## Limiti noti
+
+- Il transformer agisce sul pass principale della finestra: menu contestuali e
+  popup possono non essere filtrati.
+- È attivo un preset per finestra; applicarne un altro sostituisce il precedente.
+- Il plugin deve essere caricato all’avvio della sessione (`hyprpm enable` +
+  `hyprpm reload` o `hyprctl plugin load`).
+
 ## Note
 
 - Il plugin deve restare caricato finché il filtro è attivo.

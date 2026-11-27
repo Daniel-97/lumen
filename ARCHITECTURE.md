@@ -36,7 +36,7 @@ Porting concettuale di Dimmer Switch su **Linux Wayland**, compatibile al 100% c
    - `dimmer-cli cinema`: cattura one-shot `wlr-screencopy` + overlay full-screen.
    - `dimmer-cli cinema-live`: cattura live per-finestra via `zwlr_foreign_toplevel_manager_v1` + `hyprland_toplevel_export_manager_v1`, con buffer pool e release tracking.
    - Da completare: adattatore portabile PipeWire/`ashpd` (portale ScreenCast) per compositor senza export Hyprland.
-4. **Milestone 4 (In corso):** Bridge di controllo per filtri in-place per singola finestra:
+4. **Milestone 4 (Hyprland completata; altri bridge opzionali):** Bridge di controllo per filtri in-place per singola finestra:
    - `[x]` Hyprland: plugin C++ (`IWindowTransformer`) con shader per-finestra, maschera di arrotondamento, trial e auto-ripristino.
    - `[x]` CLI Rust: `hyprland-windows`, `hyprland-filter`, `hyprland-clear`, selezione per indirizzo Hyprland e failsafe.
    - `[ ]` KWin: effetto/plugin con bridge D-Bus.

@@ -407,12 +407,16 @@ IPC::Socket1::SResponse handleDimmer(const IPC::Socket1::SRequest& request) {
 
     if (ACTION == "list") {
         std::string result;
-        for (const auto& state : g_states) {
-            const auto WINDOW = state.window.lock();
-            if (!WINDOW)
+        for (auto it = g_states.begin(); it != g_states.end();) {
+            const auto WINDOW = it->window.lock();
+            if (!WINDOW || !it->transformer || !it->transformer->active()) {
+                if (WINDOW)
+                    WINDOW->effects().transformers()->removeInactive();
+                it = g_states.erase(it);
                 continue;
-            const bool ACTIVE = state.transformer && state.transformer->active();
-            result += WINDOW->metadata().appID() + " | " + WINDOW->metadata().title() + " | " + state.preset + (ACTIVE ? " | active\n" : " | inactive\n");
+            }
+            result += WINDOW->metadata().appID() + " | " + WINDOW->metadata().title() + " | " + it->preset + " | active\n";
+            ++it;
         }
         return IPC::Socket1::SResponse(result.empty() ? "dimmer: no active filters\n" : result);
     }
