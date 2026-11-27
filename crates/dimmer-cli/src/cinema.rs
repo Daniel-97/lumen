@@ -21,23 +21,46 @@ const HOLD_POLL_MS: u64 = 100;
 /// Live capture/presentation target interval (`~30 fps`).
 const LIVE_FRAME_INTERVAL_US: u64 = 33_333;
 
+/// Capture backend selected by the M3 full-output commands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureMode {
+    /// Prefer `wlr-screencopy`, fall back to `ext-image-copy-capture`.
+    Preferred,
+    /// Force the portable `ext-image-copy-capture` path.
+    Ext,
+}
+
 /// Runs `dimmer-cli cinema <display_id> <preset> [--save <path.ppm>]`.
 pub fn run(
     display_id: &str,
     preset: CinemaPreset,
     save_path: Option<&Path>,
     trial_seconds: Option<u64>,
+    capture_mode: CaptureMode,
 ) -> Result<(), CoreError> {
     let id = DisplayId::try_new(display_id)?;
-    let backend = WaylandBackend::connect_with_cinema()?;
+    let backend = match capture_mode {
+        CaptureMode::Preferred => WaylandBackend::connect_with_cinema()?,
+        CaptureMode::Ext => WaylandBackend::connect_with_cinema_ext()?,
+    };
 
-    if !backend.has_screencopy() {
+    let capture_supported = match capture_mode {
+        CaptureMode::Preferred => backend.has_screencopy() || backend.has_ext_capture(),
+        CaptureMode::Ext => backend.has_ext_capture(),
+    };
+    if !capture_supported {
         return Err(CoreError::Unsupported {
-            capability: "zwlr_screencopy_manager_v1",
+            capability: match capture_mode {
+                CaptureMode::Preferred => "screen_capture",
+                CaptureMode::Ext => "ext_image_copy_capture_manager_v1",
+            },
         });
     }
 
-    let captured = backend.capture_frame(&id)?;
+    let captured = match capture_mode {
+        CaptureMode::Preferred => backend.capture_frame(&id)?,
+        CaptureMode::Ext => backend.capture_frame_ext(&id)?,
+    };
     println!(
         "Captured {}x{} RGBA8 frame from {}",
         captured.width_px(),
@@ -145,6 +168,46 @@ pub fn capture_window_frame(
     write_ppm(save_path, &filtered.view())?;
     println!(
         "Saved filtered window frame to {} ({} bytes)",
+        save_path.display(),
+        filtered.rgba8().len()
+    );
+
+    backend.shutdown()?;
+    Ok(())
+}
+
+/// Captures one window frame through the portable ext-image-copy adapter.
+pub fn capture_window_frame_ext(
+    query: &str,
+    preset: CinemaPreset,
+    save_path: &Path,
+) -> Result<(), CoreError> {
+    let backend = WaylandBackend::connect_with_cinema_ext()?;
+    if !backend.has_ext_capture() {
+        return Err(CoreError::Unsupported {
+            capability: "ext_image_copy_capture_manager_v1",
+        });
+    }
+
+    let captured = backend.capture_toplevel_ext(query)?;
+    println!(
+        "Captured {}x{} RGBA8 frame from ext toplevel '{}'",
+        captured.width_px(),
+        captured.height_px(),
+        query
+    );
+
+    let processor = CinemaProcessor::create(captured.width_px(), captured.height_px(), preset)?;
+    println!(
+        "GPU backend: {} | preset: {}",
+        processor.backend_name(),
+        preset.name()
+    );
+
+    let filtered = processor.filter_frame(&captured.view())?;
+    write_ppm(save_path, &filtered.view())?;
+    println!(
+        "Saved filtered ext window frame to {} ({} bytes)",
         save_path.display(),
         filtered.rgba8().len()
     );

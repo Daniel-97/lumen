@@ -34,8 +34,10 @@ Porting concettuale di Dimmer Switch su **Linux Wayland**, compatibile al 100% c
 3. **Milestone 3 (In corso):** Motore shader portabile (`wgpu`: Vulkan + fallback GLES3) con modalità "Cinema / E-reader":
    - `dimmer-gpu`: 7 filtri WGSL componibili, filter chain ping-pong e readback RGBA8.
    - `dimmer-cli cinema`: cattura one-shot `wlr-screencopy` + overlay full-screen.
-   - `dimmer-cli cinema-live`: cattura live per-finestra via `zwlr_foreign_toplevel_manager_v1` + `hyprland_toplevel_export_manager_v1`, con buffer pool e release tracking.
-   - Da completare: adattatore portabile PipeWire/`ashpd` (portale ScreenCast) per compositor senza export Hyprland.
+   - `dimmer-cli cinema-ext` / `window-capture-ext`: cattura portabile one-shot via `ext-image-copy-capture-v1` (output e toplevel).
+   - `dimmer-cli cinema-live`: cattura live per-finestra via `hyprland_toplevel_export_manager_v1`, con buffer pool e release tracking.
+   - Fallback automatico a `ext-image-copy-capture` in `cinema` quando `wlr-screencopy` non è disponibile.
+   - Da completare: presentazione portabile (oltre a layer-shell) e loop live basato su ext; eventuale fallback PipeWire/`ashpd` per GNOME/KDE.
 4. **Milestone 4 (Hyprland completata; altri bridge opzionali):** Bridge di controllo per filtri in-place per singola finestra:
    - `[x]` Hyprland: plugin C++ (`IWindowTransformer`) con shader per-finestra, maschera di arrotondamento, trial e auto-ripristino.
    - `[x]` CLI Rust: `hyprland-windows`, `hyprland-filter`, `hyprland-clear`, selezione per indirizzo Hyprland e failsafe.

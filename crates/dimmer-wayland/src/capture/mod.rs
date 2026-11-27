@@ -1,5 +1,7 @@
 //! Shared bounded `wl_shm` capture primitives used by screen and toplevel capture.
 
+pub mod ext_image_copy;
+pub mod ext_toplevel;
 pub mod screencopy;
 pub mod shm;
 pub mod toplevel_export;

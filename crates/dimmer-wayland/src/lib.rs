@@ -8,4 +8,4 @@ pub mod overlay;
 pub mod toplevel;
 pub mod wire;
 
-pub use capture::{screencopy, toplevel_export};
+pub use capture::{ext_image_copy, ext_toplevel, screencopy, toplevel_export};

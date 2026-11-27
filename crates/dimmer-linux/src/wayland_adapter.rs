@@ -8,6 +8,8 @@ use dimmer_core::ports::{DisplayEnumeratorPort, GammaOutputPort, OverlayDimmerPo
 use dimmer_core::types::{CoreError, DisplayDescriptor, DisplayId, DisplayKind, Permille};
 use dimmer_wayland::client::{WaylandConnection, WaylandOutputInfo};
 use dimmer_wayland::gamma::WaylandGammaManager;
+use dimmer_wayland::ext_image_copy::WaylandExtImageCopy;
+use dimmer_wayland::ext_toplevel::ExtToplevelInfo;
 use dimmer_wayland::overlay::WaylandOverlayManager;
 use dimmer_wayland::screencopy::WaylandScreencopy;
 use dimmer_wayland::toplevel::{ToplevelInfo, WaylandToplevels};
@@ -26,6 +28,8 @@ pub struct BackendFeatures {
     pub toplevels: bool,
     /// Bind `hyprland_toplevel_export_manager_v1`.
     pub toplevel_export: bool,
+    /// Bind `ext_image_copy_capture_v1` and its source managers.
+    pub ext_capture: bool,
 }
 
 /// Holds the active Wayland connection plus optional compositor managers.
@@ -36,6 +40,7 @@ pub struct WaylandBackend {
     screencopy: RefCell<Option<WaylandScreencopy>>,
     toplevels: RefCell<Option<WaylandToplevels>>,
     toplevel_export: RefCell<Option<WaylandToplevelExport>>,
+    ext_capture: RefCell<Option<WaylandExtImageCopy>>,
     outputs: Vec<WaylandOutputInfo>,
 }
 
@@ -54,6 +59,16 @@ impl WaylandBackend {
         Self::connect_features(BackendFeatures {
             overlay: true,
             screencopy: true,
+            ext_capture: true,
+            ..BackendFeatures::default()
+        })
+    }
+
+    /// Connects the portable ext-image-copy capture stack with overlay presentation.
+    pub fn connect_with_cinema_ext() -> Result<Self, CoreError> {
+        Self::connect_features(BackendFeatures {
+            overlay: true,
+            ext_capture: true,
             ..BackendFeatures::default()
         })
     }
@@ -139,6 +154,16 @@ impl WaylandBackend {
             None
         };
 
+        let ext_capture = if features.ext_capture {
+            match WaylandExtImageCopy::initialize(&mut conn, &outputs) {
+                Ok(mgr) => Some(mgr),
+                Err(CoreError::Unsupported { .. }) => None,
+                Err(err) => return Err(err),
+            }
+        } else {
+            None
+        };
+
         Ok(Self {
             conn: RefCell::new(conn),
             gamma: RefCell::new(gamma),
@@ -146,6 +171,7 @@ impl WaylandBackend {
             screencopy: RefCell::new(screencopy),
             toplevels: RefCell::new(toplevels),
             toplevel_export: RefCell::new(toplevel_export),
+            ext_capture: RefCell::new(ext_capture),
             outputs,
         })
     }
@@ -195,6 +221,11 @@ impl WaylandBackend {
         self.toplevel_export.borrow().is_some()
     }
 
+    /// Returns true if portable `ext_image_copy_capture_v1` capture is bound.
+    pub fn has_ext_capture(&self) -> bool {
+        self.ext_capture.borrow().is_some()
+    }
+
     /// Refreshes and returns all currently known toplevel windows.
     pub fn list_windows(&self) -> Result<Vec<ToplevelInfo>, CoreError> {
         let mut toplevels_ref = self.toplevels.borrow_mut();
@@ -223,6 +254,42 @@ impl WaylandBackend {
             .ok_or_else(|| CoreError::WindowNotFound {
                 query: query.to_owned(),
             })
+    }
+
+    /// Captures one output frame through the portable ext-image-copy adapter.
+    pub fn capture_frame_ext(&self, id: &DisplayId) -> Result<CapturedFrame, CoreError> {
+        let mut ext_ref = self.ext_capture.borrow_mut();
+        let Some(manager) = ext_ref.as_mut() else {
+            return Err(CoreError::Unsupported {
+                capability: "ext_image_copy_capture_manager_v1",
+            });
+        };
+        let mut conn = self.conn.borrow_mut();
+        manager.capture_output_rgba8(&mut conn, id.as_str())
+    }
+
+    /// Captures one ext foreign-toplevel frame by identifier, app id or title.
+    pub fn capture_toplevel_ext(&self, query: &str) -> Result<CapturedFrame, CoreError> {
+        let mut ext_ref = self.ext_capture.borrow_mut();
+        let Some(manager) = ext_ref.as_mut() else {
+            return Err(CoreError::Unsupported {
+                capability: "ext_foreign_toplevel_image_capture_source_manager_v1",
+            });
+        };
+        let mut conn = self.conn.borrow_mut();
+        manager.capture_toplevel_rgba8(&mut conn, query)
+    }
+
+    /// Lists ext foreign toplevels exposed by the portable capture adapter.
+    pub fn list_ext_toplevels(&self) -> Result<Vec<ExtToplevelInfo>, CoreError> {
+        let mut ext_ref = self.ext_capture.borrow_mut();
+        let Some(manager) = ext_ref.as_mut() else {
+            return Err(CoreError::Unsupported {
+                capability: "ext_foreign_toplevel_list_v1",
+            });
+        };
+        let mut conn = self.conn.borrow_mut();
+        manager.toplevels(&mut conn)
     }
 
     /// Captures one packed RGBA8 frame of the given toplevel handle.
@@ -261,6 +328,9 @@ impl WaylandBackend {
     /// Cleanly releases Wayland resources before closing the socket.
     pub fn shutdown(&self) -> Result<(), CoreError> {
         let mut conn = self.conn.borrow_mut();
+        if let Some(ext_mgr) = self.ext_capture.borrow_mut().take() {
+            ext_mgr.destroy(&mut conn)?;
+        }
         if let Some(export_mgr) = self.toplevel_export.borrow_mut().take() {
             export_mgr.destroy(&mut conn)?;
         }
@@ -348,14 +418,21 @@ impl OverlayDimmerPort for WaylandBackend {
 
 impl ScreenCapturePort for WaylandBackend {
     fn capture_frame(&self, id: &DisplayId) -> Result<CapturedFrame, CoreError> {
-        let screencopy_ref = self.screencopy.borrow();
-        let Some(mgr) = screencopy_ref.as_ref() else {
-            return Err(CoreError::Unsupported {
-                capability: "zwlr_screencopy_manager_v1",
-            });
-        };
-        let mut conn = self.conn.borrow_mut();
-        mgr.capture_rgba8(&mut conn, id.as_str())
+        {
+            let screencopy_ref = self.screencopy.borrow();
+            if let Some(mgr) = screencopy_ref.as_ref() {
+                let mut conn = self.conn.borrow_mut();
+                return mgr.capture_rgba8(&mut conn, id.as_str());
+            }
+        }
+
+        if self.has_ext_capture() {
+            return self.capture_frame_ext(id);
+        }
+
+        Err(CoreError::Unsupported {
+            capability: "screen_capture",
+        })
     }
 }
 

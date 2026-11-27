@@ -57,7 +57,18 @@ enum CliCommand {
         save_path: Option<PathBuf>,
         trial_seconds: Option<u64>,
     },
+    CinemaExt {
+        display_id: String,
+        preset: CinemaPreset,
+        save_path: Option<PathBuf>,
+        trial_seconds: Option<u64>,
+    },
     WindowCapture {
+        query: String,
+        preset: CinemaPreset,
+        save_path: PathBuf,
+    },
+    WindowCaptureExt {
         query: String,
         preset: CinemaPreset,
         save_path: PathBuf,
@@ -140,26 +151,21 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             })
         }
         "cinema" => {
-            if args.len() < 4 {
-                return Err(
-                    "usage: dimmer-cli cinema <display_id> <preset> [--save <path.ppm>]".to_owned(),
-                );
-            }
-            let preset = parse_cinema_preset(&args[3])?;
-            let save_path = match args.iter().position(|arg| arg == "--save") {
-                Some(index) => {
-                    let path = args
-                        .get(index.saturating_add(1))
-                        .ok_or_else(|| "--save requires a destination path".to_owned())?;
-                    Some(PathBuf::from(path))
-                }
-                None => None,
-            };
+            let (display_id, preset, save_path, trial_seconds) = parse_cinema_args(args)?;
             Ok(CliCommand::Cinema {
-                display_id: args[2].clone(),
+                display_id,
                 preset,
                 save_path,
-                trial_seconds: parse_trial_seconds(args)?,
+                trial_seconds,
+            })
+        }
+        "cinema-ext" => {
+            let (display_id, preset, save_path, trial_seconds) = parse_cinema_args(args)?;
+            Ok(CliCommand::CinemaExt {
+                display_id,
+                preset,
+                save_path,
+                trial_seconds,
             })
         }
         "window-capture" => {
@@ -181,6 +187,31 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
                 }
             };
             Ok(CliCommand::WindowCapture {
+                query: args[2].clone(),
+                preset,
+                save_path,
+            })
+        }
+        "window-capture-ext" => {
+            if args.len() < 4 {
+                return Err(
+                    "usage: dimmer-cli window-capture-ext <query> <preset> --save <path.ppm>"
+                        .to_owned(),
+                );
+            }
+            let preset = parse_cinema_preset(&args[3])?;
+            let save_path = match args.iter().position(|arg| arg == "--save") {
+                Some(index) => {
+                    let path = args
+                        .get(index.saturating_add(1))
+                        .ok_or_else(|| "--save requires a destination path".to_owned())?;
+                    PathBuf::from(path)
+                }
+                None => {
+                    return Err("window-capture-ext requires --save <path.ppm>".to_owned());
+                }
+            };
+            Ok(CliCommand::WindowCaptureExt {
                 query: args[2].clone(),
                 preset,
                 save_path,
@@ -244,6 +275,30 @@ fn parse_cinema_preset(name: &str) -> Result<CinemaPreset, String> {
     })
 }
 
+fn parse_cinema_args(
+    args: &[String],
+) -> Result<(String, CinemaPreset, Option<PathBuf>, Option<u64>), String> {
+    if args.len() < 4 {
+        return Err("usage: dimmer-cli cinema <display_id> <preset> [--save <path.ppm>]".to_owned());
+    }
+    let preset = parse_cinema_preset(&args[3])?;
+    let save_path = match args.iter().position(|arg| arg == "--save") {
+        Some(index) => {
+            let path = args
+                .get(index.saturating_add(1))
+                .ok_or_else(|| "--save requires a destination path".to_owned())?;
+            Some(PathBuf::from(path))
+        }
+        None => None,
+    };
+    Ok((
+        args[2].clone(),
+        preset,
+        save_path,
+        parse_trial_seconds(args)?,
+    ))
+}
+
 fn parse_trial_seconds(args: &[String]) -> Result<Option<u64>, String> {
     let no_trial = args.iter().any(|arg| arg == "--no-trial");
     let trial_index = args.iter().position(|arg| arg == "--trial");
@@ -278,6 +333,7 @@ fn print_usage() {
          \x20 windows                                       List toplevel windows (handle, app_id, title)\n\
          \x20 confirm                                       Keep the current trial configuration\n\
          \x20 window-capture <query> <preset> --save <path>  Capture and filter one window frame (PPM)\n\
+         \x20 window-capture-ext <query> <preset> --save     Same via portable ext-image-copy-capture\n\
          \x20 cinema-live <query> <preset>                    Live-filter a window full-screen\n\
          \x20                                              Trial: [--trial <seconds> | --no-trial]\n\
          \x20 hyprland-windows                              List Hyprland windows (address, class, title)\n\
@@ -290,6 +346,7 @@ fn print_usage() {
          \x20 preset <display_id> <name>                    Apply preset (neutral|night|ultradark|ereader|shadow)\n\
          \x20 reset <display_id>                            Restore initial baseline brightness & neutral gamma\n\
          \x20 cinema <display_id> <preset> [--save <path>]  Capture, GPU-filter and present one full-screen frame\n\
+         \x20 cinema-ext <display_id> <preset> [--save]      Same via portable ext-image-copy-capture\n\
          \x20                                              Presets: neutral|night|ultradark|ereader|shadow|invert|crt|onebit|comic\n\
          \x20                                              Trial: [--trial <seconds> | --no-trial]\n\
          \n\
@@ -780,12 +837,35 @@ fn main() -> ExitCode {
             preset,
             save_path,
             trial_seconds,
-        } => cinema::run(&display_id, preset, save_path.as_deref(), trial_seconds),
+        } => cinema::run(
+            &display_id,
+            preset,
+            save_path.as_deref(),
+            trial_seconds,
+            cinema::CaptureMode::Preferred,
+        ),
+        CliCommand::CinemaExt {
+            display_id,
+            preset,
+            save_path,
+            trial_seconds,
+        } => cinema::run(
+            &display_id,
+            preset,
+            save_path.as_deref(),
+            trial_seconds,
+            cinema::CaptureMode::Ext,
+        ),
         CliCommand::WindowCapture {
             query,
             preset,
             save_path,
         } => cinema::capture_window_frame(&query, preset, &save_path),
+        CliCommand::WindowCaptureExt {
+            query,
+            preset,
+            save_path,
+        } => cinema::capture_window_frame_ext(&query, preset, &save_path),
         CliCommand::CinemaLive {
             query,
             preset,
@@ -936,6 +1016,27 @@ mod tests {
     }
 
     #[test]
+    fn parses_cinema_ext_with_save() {
+        let args = vec![
+            "dimmer-cli".to_owned(),
+            "cinema-ext".to_owned(),
+            "eDP-1".to_owned(),
+            "comic".to_owned(),
+            "--save".to_owned(),
+            "/tmp/ext.ppm".to_owned(),
+        ];
+        assert_eq!(
+            parse_args(&args),
+            Ok(CliCommand::CinemaExt {
+                display_id: "eDP-1".to_owned(),
+                preset: CinemaPreset::Comic,
+                save_path: Some(PathBuf::from("/tmp/ext.ppm")),
+                trial_seconds: Some(DEFAULT_TRIAL_SECONDS),
+            })
+        );
+    }
+
+    #[test]
     fn rejects_unknown_cinema_preset() {
         let args = vec![
             "dimmer-cli".to_owned(),
@@ -968,6 +1069,26 @@ mod tests {
                 query: "dimmer-switch".to_owned(),
                 preset: CinemaPreset::Comic,
                 save_path: PathBuf::from("/tmp/window.ppm"),
+            })
+        );
+    }
+
+    #[test]
+    fn parses_window_capture_ext() {
+        let args = vec![
+            "dimmer-cli".to_owned(),
+            "window-capture-ext".to_owned(),
+            "dimmer-switch".to_owned(),
+            "ereader".to_owned(),
+            "--save".to_owned(),
+            "/tmp/ext-window.ppm".to_owned(),
+        ];
+        assert_eq!(
+            parse_args(&args),
+            Ok(CliCommand::WindowCaptureExt {
+                query: "dimmer-switch".to_owned(),
+                preset: CinemaPreset::EReader,
+                save_path: PathBuf::from("/tmp/ext-window.ppm"),
             })
         );
     }
