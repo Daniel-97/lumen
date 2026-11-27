@@ -13,6 +13,8 @@ use dimmer_core::types::{CoreError, DisplayId};
 use dimmer_gpu::cinema::{CinemaPreset, CinemaProcessor};
 use dimmer_linux::wayland_adapter::WaylandBackend;
 
+use crate::failsafe::{Trial, TrialOutcome};
+
 /// Sleep interval while holding the presented overlay (`100 ms`).
 const HOLD_POLL_MS: u64 = 100;
 
@@ -24,6 +26,7 @@ pub fn run(
     display_id: &str,
     preset: CinemaPreset,
     save_path: Option<&Path>,
+    trial_seconds: Option<u64>,
 ) -> Result<(), CoreError> {
     let id = DisplayId::try_new(display_id)?;
     let backend = WaylandBackend::connect_with_cinema()?;
@@ -68,6 +71,7 @@ pub fn run(
         });
     }
 
+    let trial = trial_seconds.map(Trial::start).transpose()?;
     backend.present_frame(&id, &filtered.view())?;
     println!(
         "Cinema overlay active on {} (press Ctrl+C to exit)",
@@ -75,7 +79,20 @@ pub fn run(
     );
 
     let shutdown = crate::install_shutdown_flag()?;
-    while !shutdown.load(Ordering::SeqCst) {
+    loop {
+        if shutdown.load(Ordering::SeqCst) {
+            break;
+        }
+        if let Some(trial) = &trial {
+            match trial.outcome() {
+                TrialOutcome::Confirmed => {}
+                TrialOutcome::Expired => {
+                    println!("Trial expired: reverting cinema overlay.");
+                    break;
+                }
+                TrialOutcome::Pending => {}
+            }
+        }
         std::thread::sleep(Duration::from_millis(HOLD_POLL_MS));
     }
 
@@ -136,8 +153,12 @@ pub fn capture_window_frame(
     Ok(())
 }
 
-/// Runs `dimmer-cli cinema-live <query> <preset>` until Ctrl+C.
-pub fn run_live(query: &str, preset: CinemaPreset) -> Result<(), CoreError> {
+/// Runs `dimmer-cli cinema-live <query> <preset> [--trial <seconds>|--no-trial>` until Ctrl+C.
+pub fn run_live(
+    query: &str,
+    preset: CinemaPreset,
+    trial_seconds: Option<u64>,
+) -> Result<(), CoreError> {
     let backend = WaylandBackend::connect_with_cinema_live()?;
     if !backend.has_toplevels() {
         return Err(CoreError::Unsupported {
@@ -185,12 +206,24 @@ pub fn run_live(query: &str, preset: CinemaPreset) -> Result<(), CoreError> {
     );
     println!("Cinema live overlay active (press Ctrl+C to exit)");
 
+    let trial = trial_seconds.map(Trial::start).transpose()?;
     let shutdown = crate::install_shutdown_flag()?;
     let interval = Duration::from_micros(LIVE_FRAME_INTERVAL_US);
     let started_at = Instant::now();
     let mut presented_frames: u64 = 0;
 
     while !shutdown.load(Ordering::SeqCst) {
+        if let Some(trial) = &trial {
+            match trial.outcome() {
+                TrialOutcome::Confirmed => {}
+                TrialOutcome::Expired => {
+                    println!("Trial expired: reverting live overlay.");
+                    break;
+                }
+                TrialOutcome::Pending => {}
+            }
+        }
+
         let started = Instant::now();
 
         let captured = match backend.capture_window(window.handle_id) {

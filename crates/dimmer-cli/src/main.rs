@@ -1,6 +1,7 @@
 //! CLI & persistent Wayland daemon entrypoint for Dimmer Switch.
 
 mod cinema;
+mod failsafe;
 mod windows;
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -17,6 +18,7 @@ use dimmer_core::types::{
 };
 use dimmer_gpu::cinema::CinemaPreset;
 use dimmer_linux::composite::CompositePlatformAdapter;
+use failsafe::{DEFAULT_TRIAL_SECONDS, MAX_TRIAL_SECONDS, MIN_TRIAL_SECONDS, Trial, TrialOutcome};
 use dimmer_linux::compositor::probe_wayland_session;
 use dimmer_linux::ddc::DdcUtilAdapter;
 use dimmer_linux::stubs::{PendingWaylandGammaAdapter, PendingWaylandOverlayAdapter};
@@ -38,10 +40,12 @@ enum CliCommand {
         display_id: String,
         brightness: UnifiedBrightness,
         kelvin: Kelvin,
+        trial_seconds: Option<u64>,
     },
     Preset {
         display_id: String,
         preset: VisualPreset,
+        trial_seconds: Option<u64>,
     },
     Reset {
         display_id: String,
@@ -50,6 +54,7 @@ enum CliCommand {
         display_id: String,
         preset: CinemaPreset,
         save_path: Option<PathBuf>,
+        trial_seconds: Option<u64>,
     },
     WindowCapture {
         query: String,
@@ -59,7 +64,9 @@ enum CliCommand {
     CinemaLive {
         query: String,
         preset: CinemaPreset,
+        trial_seconds: Option<u64>,
     },
+    Confirm,
     Windows,
     Help,
 }
@@ -73,6 +80,7 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         "probe" => Ok(CliCommand::Probe),
         "daemon" => Ok(CliCommand::Daemon),
         "windows" | "list-windows" => Ok(CliCommand::Windows),
+        "confirm" => Ok(CliCommand::Confirm),
         "help" | "--help" | "-h" => Ok(CliCommand::Help),
         "set" => {
             if args.len() < 4 {
@@ -84,19 +92,21 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             let brightness =
                 UnifiedBrightness::try_new(brightness_raw).map_err(|e| e.to_string())?;
 
-            let kelvin = if let Some(k_arg) = args.get(4) {
-                let k_raw = k_arg
-                    .parse::<u16>()
-                    .map_err(|err| format!("invalid kelvin '{k_arg}': {err}"))?;
-                Kelvin::try_new(k_raw).map_err(|e| e.to_string())?
-            } else {
-                Kelvin::NEUTRAL
+            let kelvin = match args.get(4) {
+                Some(k_arg) if !k_arg.starts_with("--") => {
+                    let k_raw = k_arg
+                        .parse::<u16>()
+                        .map_err(|err| format!("invalid kelvin '{k_arg}': {err}"))?;
+                    Kelvin::try_new(k_raw).map_err(|e| e.to_string())?
+                }
+                _ => Kelvin::NEUTRAL,
             };
 
             Ok(CliCommand::Set {
                 display_id: args[2].clone(),
                 brightness,
                 kelvin,
+                trial_seconds: parse_trial_seconds(args)?,
             })
         }
         "preset" => {
@@ -107,6 +117,7 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             Ok(CliCommand::Preset {
                 display_id: args[2].clone(),
                 preset,
+                trial_seconds: parse_trial_seconds(args)?,
             })
         }
         "reset" => {
@@ -137,6 +148,7 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
                 display_id: args[2].clone(),
                 preset,
                 save_path,
+                trial_seconds: parse_trial_seconds(args)?,
             })
         }
         "window-capture" => {
@@ -173,6 +185,7 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             Ok(CliCommand::CinemaLive {
                 query: args[2].clone(),
                 preset,
+                trial_seconds: parse_trial_seconds(args)?,
             })
         }
         unknown => Err(format!("unknown command '{unknown}' (try --help)")),
@@ -198,24 +211,57 @@ fn parse_cinema_preset(name: &str) -> Result<CinemaPreset, String> {
     })
 }
 
+fn parse_trial_seconds(args: &[String]) -> Result<Option<u64>, String> {
+    let no_trial = args.iter().any(|arg| arg == "--no-trial");
+    let trial_index = args.iter().position(|arg| arg == "--trial");
+    if no_trial && trial_index.is_some() {
+        return Err("use either --trial <seconds> or --no-trial, not both".to_owned());
+    }
+    if no_trial {
+        return Ok(None);
+    }
+    let Some(index) = trial_index else {
+        return Ok(Some(DEFAULT_TRIAL_SECONDS));
+    };
+    let raw = args
+        .get(index.saturating_add(1))
+        .ok_or_else(|| "--trial requires a duration in seconds".to_owned())?;
+    let seconds = raw
+        .parse::<u64>()
+        .map_err(|err| format!("invalid --trial duration '{raw}': {err}"))?;
+    if !(MIN_TRIAL_SECONDS..=MAX_TRIAL_SECONDS).contains(&seconds) {
+        return Err(format!(
+            "--trial must be between {MIN_TRIAL_SECONDS} and {MAX_TRIAL_SECONDS} seconds"
+        ));
+    }
+    Ok(Some(seconds))
+}
+
 fn print_usage() {
     println!(
         "Dimmer Switch for Wayland (Milestone 3 CLI, daemon & cinema)\n\
          Commands:\n\
          \x20 probe                                         Detect Wayland outputs, gamma LUTs, sysfs & DDC/CI\n\
          \x20 windows                                       List toplevel windows (handle, app_id, title)\n\
+         \x20 confirm                                       Keep the current trial configuration\n\
          \x20 window-capture <query> <preset> --save <path>  Capture and filter one window frame (PPM)\n\
-         \x20 cinema-live <query> <preset>                    Live-filter a window full-screen (Ctrl+C to exit)\n\
+         \x20 cinema-live <query> <preset>                    Live-filter a window full-screen\n\
+         \x20                                              Trial: [--trial <seconds> | --no-trial]\n\
          \x20 daemon                                        Run persistent Wayland gamma/overlay service\n\
          \x20 set <display_id> <brightness> [kelvin]        Apply unified brightness (-950..1000)\n\
          \x20 preset <display_id> <name>                    Apply preset (neutral|night|ultradark|ereader|shadow)\n\
          \x20 reset <display_id>                            Restore initial baseline brightness & neutral gamma\n\
          \x20 cinema <display_id> <preset> [--save <path>]  Capture, GPU-filter and present one full-screen frame\n\
-         \x20                                              Cinema presets: neutral|night|ultradark|ereader|shadow|invert|crt|onebit|comic"
+         \x20                                              Presets: neutral|night|ultradark|ereader|shadow|invert|crt|onebit|comic\n\
+         \x20                                              Trial: [--trial <seconds> | --no-trial]\n\
+         \n\
+         Display-changing commands run a {DEFAULT_TRIAL_SECONDS}s trial by default.\n\
+         Press Enter or run `dimmer-cli confirm` to keep the change; otherwise it is reverted.\n\
+         Use --no-trial to apply immediately (explicit consent)."
     );
 }
 
-fn runtime_base_dir() -> PathBuf {
+pub(crate) fn runtime_base_dir() -> PathBuf {
     let runtime_dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_owned());
     PathBuf::from(runtime_dir)
 }
@@ -518,7 +564,11 @@ fn send_ipc_line(cmd: &str) -> Result<Option<String>, CoreError> {
     Ok(Some(reply))
 }
 
-fn send_set_or_fallback(display_id: &str, state: &DisplayRenderState) -> Result<(), CoreError> {
+fn send_set_or_fallback(
+    display_id: &str,
+    state: &DisplayRenderState,
+    trial_seconds: Option<u64>,
+) -> Result<(), CoreError> {
     let id = DisplayId::try_new(display_id)?;
     let cmd = format!(
         "SET {} {} {} {} {}\n",
@@ -530,7 +580,7 @@ fn send_set_or_fallback(display_id: &str, state: &DisplayRenderState) -> Result<
     );
     if let Some(reply) = send_ipc_line(&cmd)? {
         print!("{reply}");
-        return Ok(());
+        return wait_or_revert(display_id, trial_seconds);
     }
 
     let sysfs = SysfsBacklightAdapter::default();
@@ -561,7 +611,37 @@ fn send_set_or_fallback(display_id: &str, state: &DisplayRenderState) -> Result<
     eprintln!(
         "note: dimmer-cli daemon is not running; only hardware brightness persisted. Run `dimmer-cli daemon` for live Wayland gamma/overlay."
     );
-    Ok(())
+    wait_or_revert(display_id, trial_seconds)
+}
+
+fn wait_or_revert(display_id: &str, trial_seconds: Option<u64>) -> Result<(), CoreError> {
+    let Some(seconds) = trial_seconds else {
+        return Ok(());
+    };
+
+    let trial = Trial::start(seconds)?;
+    let shutdown = install_shutdown_flag()?;
+    loop {
+        if shutdown.load(Ordering::SeqCst) {
+            send_reset_or_fallback(display_id)?;
+            println!("Trial cancelled: reverted.");
+            return Ok(());
+        }
+        match trial.outcome() {
+            TrialOutcome::Confirmed => {
+                println!("Configuration kept.");
+                return Ok(());
+            }
+            TrialOutcome::Expired => {
+                send_reset_or_fallback(display_id)?;
+                println!("Trial expired: reverted.");
+                return Ok(());
+            }
+            TrialOutcome::Pending => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+    }
 }
 
 fn send_reset_or_fallback(display_id: &str) -> Result<(), CoreError> {
@@ -641,6 +721,7 @@ fn main() -> ExitCode {
             display_id,
             brightness,
             kelvin,
+            trial_seconds,
         } => {
             let state = DisplayRenderState {
                 brightness,
@@ -648,23 +729,31 @@ fn main() -> ExitCode {
                 shadow_boost_permille: Permille::ZERO,
                 ereader_permille: Permille::ZERO,
             };
-            send_set_or_fallback(&display_id, &state)
+            send_set_or_fallback(&display_id, &state, trial_seconds)
         }
-        CliCommand::Preset { display_id, preset } => {
-            send_set_or_fallback(&display_id, &preset.to_state())
-        }
+        CliCommand::Preset {
+            display_id,
+            preset,
+            trial_seconds,
+        } => send_set_or_fallback(&display_id, &preset.to_state(), trial_seconds),
         CliCommand::Reset { display_id } => send_reset_or_fallback(&display_id),
         CliCommand::Cinema {
             display_id,
             preset,
             save_path,
-        } => cinema::run(&display_id, preset, save_path.as_deref()),
+            trial_seconds,
+        } => cinema::run(&display_id, preset, save_path.as_deref(), trial_seconds),
         CliCommand::WindowCapture {
             query,
             preset,
             save_path,
         } => cinema::capture_window_frame(&query, preset, &save_path),
-        CliCommand::CinemaLive { query, preset } => cinema::run_live(&query, preset),
+        CliCommand::CinemaLive {
+            query,
+            preset,
+            trial_seconds,
+        } => cinema::run_live(&query, preset, trial_seconds),
+        CliCommand::Confirm => failsafe::confirm_active_trial(),
         CliCommand::Windows => windows::run(),
     };
 
@@ -720,6 +809,45 @@ mod tests {
                 display_id: "intel_backlight".to_owned(),
                 brightness: UnifiedBrightness::new_clamped(-450),
                 kelvin: Kelvin::try_new(3200).unwrap_or(Kelvin::NEUTRAL),
+                trial_seconds: Some(DEFAULT_TRIAL_SECONDS),
+            })
+        );
+    }
+
+    #[test]
+    fn parses_set_and_preset_trial_flags() {
+        let set = vec![
+            "dimmer-cli".to_owned(),
+            "set".to_owned(),
+            "intel_backlight".to_owned(),
+            "500".to_owned(),
+            "3200".to_owned(),
+            "--no-trial".to_owned(),
+        ];
+        assert_eq!(
+            parse_args(&set),
+            Ok(CliCommand::Set {
+                display_id: "intel_backlight".to_owned(),
+                brightness: UnifiedBrightness::new_clamped(500),
+                kelvin: Kelvin::try_new(3200).unwrap_or(Kelvin::NEUTRAL),
+                trial_seconds: None,
+            })
+        );
+
+        let preset = vec![
+            "dimmer-cli".to_owned(),
+            "preset".to_owned(),
+            "eDP-1".to_owned(),
+            "night".to_owned(),
+            "--trial".to_owned(),
+            "20".to_owned(),
+        ];
+        assert_eq!(
+            parse_args(&preset),
+            Ok(CliCommand::Preset {
+                display_id: "eDP-1".to_owned(),
+                preset: VisualPreset::NightReading,
+                trial_seconds: Some(20),
             })
         );
     }
@@ -738,6 +866,7 @@ mod tests {
                 display_id: "eDP-1".to_owned(),
                 preset: CinemaPreset::EReader,
                 save_path: None,
+                trial_seconds: Some(DEFAULT_TRIAL_SECONDS),
             })
         );
 
@@ -755,6 +884,7 @@ mod tests {
                 display_id: "eDP-1".to_owned(),
                 preset: CinemaPreset::OneBit,
                 save_path: Some(PathBuf::from("/tmp/frame.ppm")),
+                trial_seconds: Some(DEFAULT_TRIAL_SECONDS),
             })
         );
     }
@@ -820,7 +950,72 @@ mod tests {
             Ok(CliCommand::CinemaLive {
                 query: "firefox".to_owned(),
                 preset: CinemaPreset::Crt,
+                trial_seconds: Some(DEFAULT_TRIAL_SECONDS),
             })
         );
+    }
+
+    #[test]
+    fn parses_trial_options() {
+        let no_trial = vec![
+            "dimmer-cli".to_owned(),
+            "cinema-live".to_owned(),
+            "firefox".to_owned(),
+            "crt".to_owned(),
+            "--no-trial".to_owned(),
+        ];
+        assert_eq!(
+            parse_args(&no_trial),
+            Ok(CliCommand::CinemaLive {
+                query: "firefox".to_owned(),
+                preset: CinemaPreset::Crt,
+                trial_seconds: None,
+            })
+        );
+
+        let custom = vec![
+            "dimmer-cli".to_owned(),
+            "cinema".to_owned(),
+            "eDP-1".to_owned(),
+            "ereader".to_owned(),
+            "--trial".to_owned(),
+            "20".to_owned(),
+        ];
+        assert_eq!(
+            parse_args(&custom),
+            Ok(CliCommand::Cinema {
+                display_id: "eDP-1".to_owned(),
+                preset: CinemaPreset::EReader,
+                save_path: None,
+                trial_seconds: Some(20),
+            })
+        );
+
+        let invalid = vec![
+            "dimmer-cli".to_owned(),
+            "cinema".to_owned(),
+            "eDP-1".to_owned(),
+            "ereader".to_owned(),
+            "--trial".to_owned(),
+            "1".to_owned(),
+        ];
+        assert!(parse_args(&invalid).is_err());
+
+        let conflict = vec![
+            "dimmer-cli".to_owned(),
+            "cinema".to_owned(),
+            "eDP-1".to_owned(),
+            "ereader".to_owned(),
+            "--trial".to_owned(),
+            "20".to_owned(),
+            "--no-trial".to_owned(),
+        ];
+        assert!(parse_args(&conflict).is_err());
+    }
+
+    #[test]
+    fn parses_confirmation_command() {
+        let args = vec!["dimmer-cli".to_owned(), "confirm".to_owned()];
+        assert_eq!(parse_args(&args), Ok(CliCommand::Confirm));
     }
 }

@@ -22,6 +22,11 @@ Porting concettuale di Dimmer Switch su **Linux Wayland**, compatibile al 100% c
 - **Nessun `.unwrap()` / `.expect()` in produzione:** Tutti gli errori OS/I/O vengono propagati esplicitamente con `Result<T, DomainError>`. Le `assert!` sono riservate alle invarianti interne del programmatore.
 - **Funzioni brevi, piatte e leggibili:** Early return, nesting ridotto, separazione netta tra calcolo puro e I/O.
 
+### 3. Failsafe per modifiche visibili
+- Ogni comando che altera la vista (`set`, `preset`, `cinema`, `cinema-live`) parte in **modalità trial** (default 15 secondi).
+- L'utente conferma con **Invio** nel terminale oppure eseguendo `dimmer-cli confirm`; se non conferma, la configurazione viene ripristinata automaticamente.
+- `--no-trial` applica subito ed è riservato a un consenso esplicito (script o test controllati).
+
 ## Struttura a Fasi
 1. **Milestone 1 (Completata):** Core puro + Controllo unificato luminosità hardware (`sysfs`/`logind` + `DDC/CI`) + Pianificatore Ultra-Dimming + Matematica Temperatura Colore / LUT / Shadow Boost.
 2. **Milestone 2 (Completata):** Backend Wayland puro (`wlr-gamma-control`, overlay click-through `wlr-layer-shell` / XDG fallback) + HUD leggero.
