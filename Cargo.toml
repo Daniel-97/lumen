@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/dimmer-core",
+    "crates/dimmer-wayland",
+    "crates/dimmer-linux",
+    "crates/dimmer-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+missing_docs = "warn"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "warn"
+float_cmp = "deny"
+arithmetic_side_effects = "warn"
+large_stack_arrays = "warn"

@@ -1,0 +1,29 @@
+# Dimmer Switch for Wayland — Architettura (SOLID + TigerStyle)
+
+## Obiettivo
+Porting concettuale di Dimmer Switch su **Linux Wayland**, compatibile al 100% con qualsiasi hardware (Intel, AMD, NVIDIA, ARM/Raspberry Pi, Asahi) e progressivamente adattabile a tutti i compositor Wayland.
+
+## Principi di Design
+
+### 1. SOLID in Rust
+- **S — Single Responsibility:**
+  - `dimmer-core`: logica pura di dominio, tipi vincolati, matematica colore/LUT, pianificazione luminosità unificata (hardware + ultra-dimming). Zero I/O.
+  - `dimmer-linux`: adattatori concreti per Linux (`sysfs`, `logind` D-Bus, `DDC/CI`, Wayland).
+  - `dimmer-cli` (e futuro `dimmer-daemon` / `dimmer-hud`): composizione delle dipendenze (Dependency Injection) e interazione utente.
+- **O — Open/Closed:** Nuovi backend compositor (KWin, GNOME Shell, Hyprland) o nuovi filtri si aggiungono implementando i trait in `dimmer-core::ports` senza modificare il core.
+- **L — Liskov Substitution:** Ogni implementazione di `BrightnessControlPort` o `GammaOutputPort` rispetta esattamente i contratti `[0, 1000]` permille e le pre/post-condizioni.
+- **I — Interface Segregation:** Trait piccoli e separati (`DisplayEnumeratorPort`, `BrightnessControlPort`, `GammaOutputPort`, `OverlayDimmerPort`).
+- **D — Dependency Inversion:** `DimmerController` dipende esclusivamente da astrazioni (`ports`), mai da struct OS-specifiche.
+
+### 2. TigerStyle
+- **Invarianti esplicite (`assert!` / `debug_assert!`):** Validazione di pre-condizioni, post-condizioni e spazio negativo. I tipi di dominio rendono non rappresentabili stati invalidi (`Permille`, `Kelvin`, `GammaLut256`).
+- **Limiti fissi e zero allocazioni illimitate:** Costanti esplicite (`MAX_DISPLAYS`, `MAX_SYSFS_DEVICES`, `GAMMA_LUT_LEN`, `MAX_RETRY_COUNT`), nessuna ricorsione, nessun loop senza limite superiore.
+- **Unità esplicite nei nomi:** `_permille`, `_kelvin`, `_ms`, `_nits_ratio`. Aritmetica intera deterministica (`u16`/`u32`/`u64`) dove possibile.
+- **Nessun `.unwrap()` / `.expect()` in produzione:** Tutti gli errori OS/I/O vengono propagati esplicitamente con `Result<T, DomainError>`. Le `assert!` sono riservate alle invarianti interne del programmatore.
+- **Funzioni brevi, piatte e leggibili:** Early return, nesting ridotto, separazione netta tra calcolo puro e I/O.
+
+## Struttura a Fasi
+1. **Milestone 1 (Attuale):** Core puro + Controllo unificato luminosità hardware (`sysfs`/`logind` + `DDC/CI`) + Pianificatore Ultra-Dimming + Matematica Temperatura Colore / LUT / Shadow Boost.
+2. **Milestone 2:** Backend Wayland puro (`wlr-gamma-control`, overlay click-through `wlr-layer-shell` / XDG fallback) + HUD leggero.
+3. **Milestone 3:** Motore shader portabile (`wgpu`: Vulkan + fallback GLES3) con finestra "Cinema / E-reader" via PipeWire (`ashpd`).
+4. **Milestone 4:** Bridge opzionali via D-Bus per filtri in-place per singola finestra (KDE KWin, GNOME Mutter, Hyprland).
