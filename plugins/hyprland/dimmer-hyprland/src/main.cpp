@@ -349,7 +349,8 @@ IPC::Socket1::SResponse handleDimmer(const IPC::Socket1::SRequest& request) {
                 it = g_states.erase(it);
                 continue;
             }
-            result += WINDOW->metadata().appID() + " | " + WINDOW->metadata().title() + " | " + it->preset + " | active\n";
+            const auto ADDRESS = std::format("0x{:x}", reinterpret_cast<uintptr_t>(WINDOW.get()));
+            result += ADDRESS + " | " + WINDOW->metadata().appID() + " | " + WINDOW->metadata().title() + " | " + it->preset + " | active\n";
             ++it;
         }
         return IPC::Socket1::SResponse(result.empty() ? "dimmer: no active filters\n" : result);

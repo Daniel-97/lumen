@@ -1,5 +1,6 @@
 //! Hyprland IPC adapter for the per-window filter plugin.
 
+use std::path::PathBuf;
 use std::process::Command;
 
 use dimmer_core::types::CoreError;
@@ -16,6 +17,9 @@ pub const MAX_TRIAL_SECONDS: u64 = 300;
 
 /// Maximum presets accepted from the plugin.
 pub const MAX_HYPRLAND_PRESETS: usize = 64;
+
+/// Maximum active filters accepted from the plugin.
+pub const MAX_HYPRLAND_FILTERS: usize = 64;
 
 /// One Hyprland client window as reported by `hyprctl clients -j`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +76,19 @@ impl HyprlandWindow {
         }
         false
     }
+}
+
+/// One active filter reported by the Hyprland plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HyprlandFilterState {
+    /// Window address.
+    pub address: String,
+    /// Application class/app id.
+    pub class: String,
+    /// Window title.
+    pub title: String,
+    /// Active preset name.
+    pub preset: String,
 }
 
 /// Stateless adapter around the `hyprctl` binary and the Dimmer plugin.
@@ -150,6 +167,58 @@ impl HyprlandController {
             });
         }
         Ok(presets)
+    }
+
+    /// Returns whether the Dimmer plugin is loaded.
+    pub fn plugin_loaded(&self) -> Result<bool, CoreError> {
+        let output = run_hyprctl(&["plugin", "list"])?;
+        Ok(output.contains("dimmer-hyprland"))
+    }
+
+    /// Loads the plugin from `path` if it is not already loaded.
+    pub fn load_plugin(&self, path: &std::path::Path) -> Result<(), CoreError> {
+        if self.plugin_loaded()? {
+            return Ok(());
+        }
+        let path = path.to_str().ok_or(CoreError::InvalidIdentifier {
+            reason: "hyprland_plugin_path",
+        })?;
+        let output = run_hyprctl(&["plugin", "load", path])?;
+        if output.trim().is_empty() || output.contains("ok") {
+            Ok(())
+        } else {
+            Err(CoreError::BackendFailure {
+                backend: "hyprland",
+                detail: format!("plugin load failed: {}", output.trim()),
+            })
+        }
+    }
+
+    /// Returns the installed plugin path from the environment or XDG data dir.
+    pub fn default_plugin_path() -> Option<PathBuf> {
+        if let Ok(path) = std::env::var("DIMMER_HYPRLAND_PLUGIN") {
+            let path = PathBuf::from(path);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        let data_home = std::env::var("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|_| {
+                std::env::var("HOME").map(|home| PathBuf::from(home).join(".local/share"))
+            })
+            .ok()?;
+        let path = data_home
+            .join("dimmer-switch")
+            .join("hyprland")
+            .join("dimmer-hyprland.so");
+        path.is_file().then_some(path)
+    }
+
+    /// Lists the active filters reported by the plugin.
+    pub fn list_active_filters(&self) -> Result<Vec<HyprlandFilterState>, CoreError> {
+        let output = run_hyprctl(&["dimmer", "list"])?;
+        parse_active_filters(&output)
     }
 
     /// Applies `preset` to the window identified by `selector`.
@@ -297,6 +366,33 @@ fn run_hyprctl(args: &[&str]) -> Result<String, CoreError> {
     })
 }
 
+fn parse_active_filters(output: &str) -> Result<Vec<HyprlandFilterState>, CoreError> {
+    let mut filters = Vec::new();
+    for line in output.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("dimmer:") {
+            continue;
+        }
+        let parts: Vec<&str> = line.split(" | ").collect();
+        if parts.len() < 4 {
+            continue;
+        }
+        if filters.len() >= MAX_HYPRLAND_FILTERS {
+            return Err(CoreError::CapacityExceeded {
+                resource: "hyprland_filters",
+                limit: MAX_HYPRLAND_FILTERS,
+            });
+        }
+        filters.push(HyprlandFilterState {
+            address: parts[0].to_owned(),
+            class: parts[1].to_owned(),
+            title: parts[2].to_owned(),
+            preset: parts[3].to_owned(),
+        });
+    }
+    Ok(filters)
+}
+
 fn truncate_chars(value: &str, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
 }
@@ -393,6 +489,16 @@ mod tests {
             select_window(&windows, "firefox").map(|w| w.address),
             Some("0x2222".to_owned())
         );
+    }
+
+    #[test]
+    fn parses_active_filter_lines() {
+        let output = "0x1111 | firefox | Docs | ereader | active\n0x2222 | Alacritty | Shell | night | active\n";
+        let filters = parse_active_filters(output).unwrap_or_default();
+        assert_eq!(filters.len(), 2);
+        assert_eq!(filters[0].address, "0x1111");
+        assert_eq!(filters[0].preset, "ereader");
+        assert_eq!(filters[1].class, "Alacritty");
     }
 
     #[test]

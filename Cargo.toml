@@ -6,6 +6,7 @@ members = [
     "crates/dimmer-wayland",
     "crates/dimmer-linux",
     "crates/dimmer-cli",
+    "crates/dimmer-panel",
 ]
 
 [workspace.package]
