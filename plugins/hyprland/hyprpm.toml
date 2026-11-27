@@ -1,0 +1,10 @@
+[repository]
+name = "dimmer-switch"
+authors = ["dan"]
+commit_pins = []
+
+[dimmer-hyprland]
+description = "Per-window visual filters for Hyprland (Dimmer Switch)."
+authors = ["dan"]
+output = "dimmer-hyprland/dimmer-hyprland.so"
+build = ["make -C dimmer-hyprland all"]

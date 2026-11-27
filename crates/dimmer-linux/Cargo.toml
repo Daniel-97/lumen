@@ -8,6 +8,8 @@ description = "Linux platform adapters (sysfs, logind, Wayland compositor probin
 [dependencies]
 dimmer-core = { path = "../dimmer-core" }
 dimmer-wayland = { path = "../dimmer-wayland" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [lints]
 workspace = true

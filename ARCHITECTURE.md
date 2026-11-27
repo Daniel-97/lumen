@@ -23,9 +23,10 @@ Porting concettuale di Dimmer Switch su **Linux Wayland**, compatibile al 100% c
 - **Funzioni brevi, piatte e leggibili:** Early return, nesting ridotto, separazione netta tra calcolo puro e I/O.
 
 ### 3. Failsafe per modifiche visibili
-- Ogni comando che altera la vista (`set`, `preset`, `cinema`, `cinema-live`) parte in **modalità trial** (default 15 secondi).
+- Ogni comando che altera la vista (`set`, `preset`, `cinema`, `cinema-live`, `hyprland-filter`) parte in **modalità trial** (default 15 secondi).
 - L'utente conferma con **Invio** nel terminale oppure eseguendo `dimmer-cli confirm`; se non conferma, la configurazione viene ripristinata automaticamente.
 - `--no-trial` applica subito ed è riservato a un consenso esplicito (script o test controllati).
+- Il plugin Hyprland ha un proprio timer di trial: se la CLI viene terminata, il filtro si disattiva comunque da solo.
 
 ## Struttura a Fasi
 1. **Milestone 1 (Completata):** Core puro + Controllo unificato luminosità hardware (`sysfs`/`logind` + `DDC/CI`) + Pianificatore Ultra-Dimming + Matematica Temperatura Colore / LUT / Shadow Boost.
@@ -35,4 +36,8 @@ Porting concettuale di Dimmer Switch su **Linux Wayland**, compatibile al 100% c
    - `dimmer-cli cinema`: cattura one-shot `wlr-screencopy` + overlay full-screen.
    - `dimmer-cli cinema-live`: cattura live per-finestra via `zwlr_foreign_toplevel_manager_v1` + `hyprland_toplevel_export_manager_v1`, con buffer pool e release tracking.
    - Da completare: adattatore portabile PipeWire/`ashpd` (portale ScreenCast) per compositor senza export Hyprland.
-4. **Milestone 4:** Bridge opzionali via D-Bus per filtri in-place per singola finestra (KDE KWin, GNOME Mutter, Hyprland).
+4. **Milestone 4 (In corso):** Bridge di controllo per filtri in-place per singola finestra:
+   - `[x]` Hyprland: plugin C++ (`IWindowTransformer`) con shader per-finestra, maschera di arrotondamento, trial e auto-ripristino.
+   - `[x]` CLI Rust: `hyprland-windows`, `hyprland-filter`, `hyprland-clear`, selezione per indirizzo Hyprland e failsafe.
+   - `[ ]` KWin: effetto/plugin con bridge D-Bus.
+   - `[ ]` GNOME/Mutter: estensione con bridge D-Bus.

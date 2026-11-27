@@ -2,6 +2,7 @@
 
 mod cinema;
 mod failsafe;
+mod hyprland;
 mod windows;
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -65,6 +66,15 @@ enum CliCommand {
         query: String,
         preset: CinemaPreset,
         trial_seconds: Option<u64>,
+    },
+    HyprlandWindows,
+    HyprlandFilter {
+        query: String,
+        preset: CinemaPreset,
+        trial_seconds: Option<u64>,
+    },
+    HyprlandClear {
+        query: Option<String>,
     },
     Confirm,
     Windows,
@@ -188,6 +198,24 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
                 trial_seconds: parse_trial_seconds(args)?,
             })
         }
+        "hyprland-windows" | "hyprland-list" => Ok(CliCommand::HyprlandWindows),
+        "hyprland-filter" => {
+            if args.len() < 4 {
+                return Err(
+                    "usage: dimmer-cli hyprland-filter <query> <preset> [--trial <seconds> | --no-trial]"
+                        .to_owned(),
+                );
+            }
+            let preset = parse_cinema_preset(&args[3])?;
+            Ok(CliCommand::HyprlandFilter {
+                query: args[2].clone(),
+                preset,
+                trial_seconds: parse_trial_seconds(args)?,
+            })
+        }
+        "hyprland-clear" => Ok(CliCommand::HyprlandClear {
+            query: args.get(2).cloned(),
+        }),
         unknown => Err(format!("unknown command '{unknown}' (try --help)")),
     }
 }
@@ -247,6 +275,10 @@ fn print_usage() {
          \x20 window-capture <query> <preset> --save <path>  Capture and filter one window frame (PPM)\n\
          \x20 cinema-live <query> <preset>                    Live-filter a window full-screen\n\
          \x20                                              Trial: [--trial <seconds> | --no-trial]\n\
+         \x20 hyprland-windows                              List Hyprland windows (address, class, title)\n\
+         \x20 hyprland-filter <query> <preset>              Apply a filter to one window (in-place plugin)\n\
+         \x20                                              Trial: [--trial <seconds> | --no-trial]\n\
+         \x20 hyprland-clear [query]                        Clear one or all Hyprland window filters\n\
          \x20 daemon                                        Run persistent Wayland gamma/overlay service\n\
          \x20 set <display_id> <brightness> [kelvin]        Apply unified brightness (-950..1000)\n\
          \x20 preset <display_id> <name>                    Apply preset (neutral|night|ultradark|ereader|shadow)\n\
@@ -753,6 +785,13 @@ fn main() -> ExitCode {
             preset,
             trial_seconds,
         } => cinema::run_live(&query, preset, trial_seconds),
+        CliCommand::HyprlandWindows => hyprland::list_windows(),
+        CliCommand::HyprlandFilter {
+            query,
+            preset,
+            trial_seconds,
+        } => hyprland::apply(&query, preset, trial_seconds),
+        CliCommand::HyprlandClear { query } => hyprland::clear(query.as_deref()),
         CliCommand::Confirm => failsafe::confirm_active_trial(),
         CliCommand::Windows => windows::run(),
     };
@@ -1017,5 +1056,45 @@ mod tests {
     fn parses_confirmation_command() {
         let args = vec!["dimmer-cli".to_owned(), "confirm".to_owned()];
         assert_eq!(parse_args(&args), Ok(CliCommand::Confirm));
+    }
+
+    #[test]
+    fn parses_hyprland_commands() {
+        let list = vec!["dimmer-cli".to_owned(), "hyprland-windows".to_owned()];
+        assert_eq!(parse_args(&list), Ok(CliCommand::HyprlandWindows));
+
+        let filter = vec![
+            "dimmer-cli".to_owned(),
+            "hyprland-filter".to_owned(),
+            "0x1234".to_owned(),
+            "ereader".to_owned(),
+            "--no-trial".to_owned(),
+        ];
+        assert_eq!(
+            parse_args(&filter),
+            Ok(CliCommand::HyprlandFilter {
+                query: "0x1234".to_owned(),
+                preset: CinemaPreset::EReader,
+                trial_seconds: None,
+            })
+        );
+
+        let clear = vec![
+            "dimmer-cli".to_owned(),
+            "hyprland-clear".to_owned(),
+            "0x1234".to_owned(),
+        ];
+        assert_eq!(
+            parse_args(&clear),
+            Ok(CliCommand::HyprlandClear {
+                query: Some("0x1234".to_owned())
+            })
+        );
+
+        let clear_all = vec!["dimmer-cli".to_owned(), "hyprland-clear".to_owned()];
+        assert_eq!(
+            parse_args(&clear_all),
+            Ok(CliCommand::HyprlandClear { query: None })
+        );
     }
 }
