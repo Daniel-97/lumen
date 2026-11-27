@@ -1,6 +1,7 @@
 //! CLI & persistent Wayland daemon entrypoint for Dimmer Switch.
 
 mod cinema;
+mod windows;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -50,6 +51,7 @@ enum CliCommand {
         preset: CinemaPreset,
         save_path: Option<PathBuf>,
     },
+    Windows,
     Help,
 }
 
@@ -61,6 +63,7 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
     match args[1].as_str() {
         "probe" => Ok(CliCommand::Probe),
         "daemon" => Ok(CliCommand::Daemon),
+        "windows" | "list-windows" => Ok(CliCommand::Windows),
         "help" | "--help" | "-h" => Ok(CliCommand::Help),
         "set" => {
             if args.len() < 4 {
@@ -152,6 +155,7 @@ fn print_usage() {
         "Dimmer Switch for Wayland (Milestone 2 CLI & Daemon)\n\
          Commands:\n\
          \x20 probe                                         Detect Wayland outputs, gamma LUTs, sysfs & DDC/CI\n\
+         \x20 windows                                       List toplevel windows (handle, app_id, title)\n\
          \x20 daemon                                        Run persistent Wayland gamma/overlay service\n\
          \x20 set <display_id> <brightness> [kelvin]        Apply unified brightness (-950..1000)\n\
          \x20 preset <display_id> <name>                    Apply preset (neutral|night|ultradark|ereader|shadow)\n\
@@ -605,6 +609,7 @@ fn main() -> ExitCode {
             preset,
             save_path,
         } => cinema::run(&display_id, preset, save_path.as_deref()),
+        CliCommand::Windows => windows::run(),
     };
 
     match result {
@@ -707,5 +712,11 @@ mod tests {
             "sepia".to_owned(),
         ];
         assert!(parse_args(&args).is_err());
+    }
+
+    #[test]
+    fn parses_windows_alias() {
+        let args = vec!["dimmer-cli".to_owned(), "list-windows".to_owned()];
+        assert_eq!(parse_args(&args), Ok(CliCommand::Windows));
     }
 }

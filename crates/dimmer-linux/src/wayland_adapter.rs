@@ -10,31 +10,39 @@ use dimmer_wayland::client::{WaylandConnection, WaylandOutputInfo};
 use dimmer_wayland::gamma::WaylandGammaManager;
 use dimmer_wayland::overlay::WaylandOverlayManager;
 use dimmer_wayland::screencopy::WaylandScreencopy;
+use dimmer_wayland::toplevel::{ToplevelInfo, WaylandToplevels};
 
-/// Holds the active Wayland connection plus optional `wlr-gamma-control`, `wlr-layer-shell` and screencopy managers.
+/// Holds the active Wayland connection plus optional `wlr-gamma-control`, `wlr-layer-shell`, screencopy and toplevel managers.
 pub struct WaylandBackend {
     conn: RefCell<WaylandConnection>,
     gamma: RefCell<Option<WaylandGammaManager>>,
     overlay: RefCell<Option<WaylandOverlayManager>>,
     screencopy: RefCell<Option<WaylandScreencopy>>,
+    toplevels: RefCell<Option<WaylandToplevels>>,
     outputs: Vec<WaylandOutputInfo>,
 }
 
 impl WaylandBackend {
     /// Connects to the active Wayland compositor and binds gamma + overlay managers if supported.
     pub fn connect(enable_gamma: bool, enable_overlay: bool) -> Result<Self, CoreError> {
-        Self::connect_features(enable_gamma, enable_overlay, false)
+        Self::connect_features(enable_gamma, enable_overlay, false, false)
     }
 
     /// Connects with the Cinema / E-reader stack: screencopy capture plus layer-shell presentation.
     pub fn connect_with_cinema() -> Result<Self, CoreError> {
-        Self::connect_features(false, true, true)
+        Self::connect_features(false, true, true, false)
+    }
+
+    /// Connects only the foreign-toplevel enumeration manager.
+    pub fn connect_with_toplevels() -> Result<Self, CoreError> {
+        Self::connect_features(false, false, false, true)
     }
 
     fn connect_features(
         enable_gamma: bool,
         enable_overlay: bool,
         enable_screencopy: bool,
+        enable_toplevels: bool,
     ) -> Result<Self, CoreError> {
         let mut conn = WaylandConnection::connect_env()?;
         let outputs = conn.enumerate_outputs()?;
@@ -69,11 +77,22 @@ impl WaylandBackend {
             None
         };
 
+        let toplevels = if enable_toplevels {
+            match WaylandToplevels::initialize(&mut conn) {
+                Ok(mgr) => Some(mgr),
+                Err(CoreError::Unsupported { .. }) => None,
+                Err(err) => return Err(err),
+            }
+        } else {
+            None
+        };
+
         Ok(Self {
             conn: RefCell::new(conn),
             gamma: RefCell::new(gamma),
             overlay: RefCell::new(overlay),
             screencopy: RefCell::new(screencopy),
+            toplevels: RefCell::new(toplevels),
             outputs,
         })
     }
@@ -98,6 +117,24 @@ impl WaylandBackend {
         self.screencopy.borrow().is_some()
     }
 
+    /// Returns true if `zwlr_foreign_toplevel_manager_v1` enumeration is bound.
+    pub fn has_toplevels(&self) -> bool {
+        self.toplevels.borrow().is_some()
+    }
+
+    /// Refreshes and returns all currently known toplevel windows.
+    pub fn list_windows(&self) -> Result<Vec<ToplevelInfo>, CoreError> {
+        let mut toplevels_ref = self.toplevels.borrow_mut();
+        let Some(manager) = toplevels_ref.as_mut() else {
+            return Err(CoreError::Unsupported {
+                capability: "zwlr_foreign_toplevel_manager_v1",
+            });
+        };
+        let mut conn = self.conn.borrow_mut();
+        manager.refresh(&mut conn)?;
+        Ok(manager.list())
+    }
+
     /// Dispatches any pending compositor events (non-blocking if none, or single read).
     pub fn pump_events(&self) -> Result<(), CoreError> {
         self.conn.borrow_mut().roundtrip()
@@ -106,6 +143,9 @@ impl WaylandBackend {
     /// Cleanly releases Wayland resources before closing the socket.
     pub fn shutdown(&self) -> Result<(), CoreError> {
         let mut conn = self.conn.borrow_mut();
+        if let Some(toplevel_mgr) = self.toplevels.borrow_mut().take() {
+            toplevel_mgr.destroy(&mut conn)?;
+        }
         if let Some(screencopy_mgr) = self.screencopy.borrow_mut().take() {
             screencopy_mgr.destroy(&mut conn)?;
         }
