@@ -27,6 +27,7 @@ Porting concettuale di Dimmer Switch su **Linux Wayland**, compatibile al 100% c
 2. **Milestone 2 (Completata):** Backend Wayland puro (`wlr-gamma-control`, overlay click-through `wlr-layer-shell` / XDG fallback) + HUD leggero.
 3. **Milestone 3 (In corso):** Motore shader portabile (`wgpu`: Vulkan + fallback GLES3) con modalità "Cinema / E-reader":
    - `dimmer-gpu`: 7 filtri WGSL componibili, filter chain ping-pong e readback RGBA8.
-   - `wlr-screencopy` one-shot + presentazione layer-shell full-screen (`dimmer-cli cinema`).
-   - Da completare: cattura live per-finestra via PipeWire/`ashpd` (portale ScreenCast) e loop di presentazione con riciclo buffer.
+   - `dimmer-cli cinema`: cattura one-shot `wlr-screencopy` + overlay full-screen.
+   - `dimmer-cli cinema-live`: cattura live per-finestra via `zwlr_foreign_toplevel_manager_v1` + `hyprland_toplevel_export_manager_v1`, con buffer pool e release tracking.
+   - Da completare: adattatore portabile PipeWire/`ashpd` (portale ScreenCast) per compositor senza export Hyprland.
 4. **Milestone 4:** Bridge opzionali via D-Bus per filtri in-place per singola finestra (KDE KWin, GNOME Mutter, Hyprland).

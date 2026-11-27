@@ -1,6 +1,6 @@
 //! Low-level Wayland Unix socket transport, registry discovery, and FD passing via `rustix`.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::io::IoSlice;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
@@ -17,6 +17,15 @@ pub const MAX_GLOBALS: usize = 256;
 
 /// Maximum events buffered before the caller drains the queue.
 pub const MAX_EVENT_QUEUE: usize = 1024;
+
+/// Maximum retries for a zero-timeout `poll` interrupted by a signal.
+const MAX_POLL_RETRIES: usize = 4;
+
+/// Maximum simultaneously registered `wl_buffer` objects.
+pub const MAX_LIVE_BUFFERS: usize = 256;
+
+/// Maximum retired buffer IDs remembered for release filtering.
+pub const MAX_RETIRED_BUFFERS: usize = 512;
 
 /// Maximum bounded read iterations for a single roundtrip sync.
 const MAX_ROUNDTRIP_READS: usize = 128;
@@ -72,6 +81,8 @@ pub struct WaylandConnection {
     next_id: u32,
     recv_buf: Vec<u8>,
     event_queue: VecDeque<OwnedEvent>,
+    live_buffers: HashSet<u32>,
+    retired_buffers: VecDeque<u32>,
     /// Advertised globals discovered via `wl_registry`.
     pub globals: Vec<RegistryGlobal>,
     /// Registry object ID (`0` if not bound yet).
@@ -93,6 +104,8 @@ impl WaylandConnection {
             next_id: 2,
             recv_buf: Vec::with_capacity(8192),
             event_queue: VecDeque::new(),
+            live_buffers: HashSet::new(),
+            retired_buffers: VecDeque::new(),
             globals: Vec::new(),
             registry_id: 0,
         };
@@ -201,7 +214,35 @@ impl WaylandConnection {
 
     /// Pops buffered non-display/registry events for protocol handlers.
     pub fn pop_event(&mut self) -> Option<OwnedEvent> {
-        self.event_queue.pop_front()
+        while let Some(event) = self.event_queue.pop_front() {
+            // Drop late wl_buffer.release events for buffers we already destroyed.
+            if event.opcode == 0 && self.retired_buffers.contains(&event.object_id) {
+                continue;
+            }
+            return Some(event);
+        }
+        None
+    }
+
+    /// Registers a live `wl_buffer` object ID for release tracking.
+    pub fn register_buffer_id(&mut self, buffer_id: u32) -> Result<(), CoreError> {
+        if self.live_buffers.len() >= MAX_LIVE_BUFFERS {
+            return Err(CoreError::CapacityExceeded {
+                resource: "wayland_live_buffers",
+                limit: MAX_LIVE_BUFFERS,
+            });
+        }
+        self.live_buffers.insert(buffer_id);
+        Ok(())
+    }
+
+    /// Marks a destroyed `wl_buffer` so late release events can be discarded.
+    pub fn retire_buffer_id(&mut self, buffer_id: u32) {
+        self.live_buffers.remove(&buffer_id);
+        if self.retired_buffers.len() >= MAX_RETIRED_BUFFERS {
+            self.retired_buffers.pop_front();
+        }
+        self.retired_buffers.push_back(buffer_id);
     }
 
     /// Puts a previously popped event back at the end of the queue, enforcing [`MAX_EVENT_QUEUE`].
@@ -265,9 +306,17 @@ impl WaylandConnection {
         let mut iov = [std::io::IoSliceMut::new(&mut chunk)];
 
         let res = recvmsg(&self.stream, &mut iov, &mut ancillary, RecvFlags::empty()).map_err(
-            |err| CoreError::BackendFailure {
-                backend: "wayland",
-                detail: format!("recvmsg failed: {err}"),
+            |err| {
+                if err == rustix::io::Errno::INTR {
+                    CoreError::Interrupted {
+                        operation: "wayland_recv",
+                    }
+                } else {
+                    CoreError::BackendFailure {
+                        backend: "wayland",
+                        detail: format!("recvmsg failed: {err}"),
+                    }
+                }
             },
         )?;
 
@@ -321,9 +370,17 @@ impl WaylandConnection {
         let timeout = Timespec { tv_sec, tv_nsec };
 
         let mut fds = [PollFd::new(&self.stream, PollFlags::IN)];
-        let ready = poll(&mut fds, Some(&timeout)).map_err(|err| CoreError::BackendFailure {
-            backend: "wayland",
-            detail: format!("poll failed: {err}"),
+        let ready = poll(&mut fds, Some(&timeout)).map_err(|err| {
+            if err == rustix::io::Errno::INTR {
+                CoreError::Interrupted {
+                    operation: "wayland_poll",
+                }
+            } else {
+                CoreError::BackendFailure {
+                    backend: "wayland",
+                    detail: format!("poll failed: {err}"),
+                }
+            }
         })?;
         if ready == 0 {
             return Err(CoreError::Timeout {
@@ -333,6 +390,35 @@ impl WaylandConnection {
         }
 
         self.read_events_once()
+    }
+
+    /// Non-blocking readability poll followed by one dispatch read when data is ready.
+    pub fn poll_events_once(&mut self) -> Result<bool, CoreError> {
+        let timeout = Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        for _ in 0..MAX_POLL_RETRIES {
+            let mut fds = [PollFd::new(&self.stream, PollFlags::IN)];
+            let ready = match poll(&mut fds, Some(&timeout)) {
+                Ok(ready) => ready,
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(err) => {
+                    return Err(CoreError::BackendFailure {
+                        backend: "wayland",
+                        detail: format!("poll failed: {err}"),
+                    });
+                }
+            };
+            if ready == 0 {
+                return Ok(false);
+            }
+            self.read_events_once()?;
+            return Ok(true);
+        }
+        Err(CoreError::Interrupted {
+            operation: "wayland_poll",
+        })
     }
 
     fn drain_queued_or_read_until_sync(
@@ -525,6 +611,8 @@ mod tests {
             next_id: 4,
             recv_buf: raw,
             event_queue: VecDeque::new(),
+            live_buffers: HashSet::new(),
+            retired_buffers: VecDeque::new(),
             globals: Vec::new(),
             registry_id: 2,
         };

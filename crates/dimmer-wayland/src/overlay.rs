@@ -1,15 +1,16 @@
 //! Click-through `zwlr_layer_shell_v1` overlay surface for universal dimming/tinting fallback.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::os::fd::{AsFd, OwnedFd};
 
 use dimmer_core::cinema::{FrameView, MAX_FRAME_BYTES};
 use dimmer_core::color::RgbMultipliersPermille;
 use dimmer_core::types::{CoreError, MAX_DISPLAYS, Permille};
-use rustix::fs::{MemfdFlags, memfd_create};
+use rustix::fs::{MemfdFlags, ftruncate, memfd_create};
 use rustix::io::pwrite;
 
-use crate::client::WaylandConnection;
+use crate::client::{OwnedEvent, WaylandConnection};
 use crate::wire::WireReader;
 
 /// `zwlr_layer_shell_v1` overlay layer constant (`ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY`).
@@ -24,6 +25,15 @@ const WL_SHM_FORMAT_ARGB8888: u32 = 0;
 /// Maximum overlay dimension in pixels to guard SHM buffer allocations.
 const MAX_OVERLAY_DIM_PX: u32 = 8192;
 
+/// Number of recycled full-frame buffers per output.
+const FRAME_POOL_SIZE: usize = 3;
+
+/// Maximum non-blocking release polls per presentation.
+const MAX_RELEASE_POLLS: usize = 4;
+
+/// Maximum unrelated events deferred during release pumping.
+const MAX_DEFERRED_EVENTS: usize = 64;
+
 #[derive(Debug, Clone)]
 struct OverlaySurfaceState {
     wl_surface_id: u32,
@@ -34,6 +44,19 @@ struct OverlaySurfaceState {
     configured: bool,
 }
 
+struct FrameBufferSlot {
+    buffer_id: u32,
+    fd: OwnedFd,
+    in_use: bool,
+}
+
+struct FramePool {
+    width_px: u32,
+    height_px: u32,
+    slots: Vec<FrameBufferSlot>,
+    id_to_index: HashMap<u32, usize>,
+}
+
 /// Manages click-through `wlr-layer-shell` overlay surfaces per Wayland output.
 pub struct WaylandOverlayManager {
     compositor_id: u32,
@@ -42,6 +65,7 @@ pub struct WaylandOverlayManager {
     viewporter_id: Option<u32>,
     empty_region_id: u32,
     surfaces: HashMap<String, OverlaySurfaceState>,
+    frame_pools: RefCell<HashMap<String, FramePool>>,
 }
 
 impl WaylandOverlayManager {
@@ -193,6 +217,7 @@ impl WaylandOverlayManager {
             viewporter_id,
             empty_region_id,
             surfaces,
+            frame_pools: RefCell::new(HashMap::new()),
         })
     }
 
@@ -249,63 +274,217 @@ impl WaylandOverlayManager {
         output_name: &str,
         frame: &FrameView<'_>,
     ) -> Result<(), CoreError> {
+        let _ = self.present_rgba8_frame(conn, output_name, frame)?;
+        Ok(())
+    }
+
+    /// Presents one frame with a recycled buffer pool, returning `false` when all buffers are busy.
+    pub fn present_rgba8_frame(
+        &self,
+        conn: &mut WaylandConnection,
+        output_name: &str,
+        frame: &FrameView<'_>,
+    ) -> Result<bool, CoreError> {
         let st = self.surface(output_name)?;
         if !st.configured {
             return Err(not_configured(output_name));
         }
-        if frame.width_px() > MAX_OVERLAY_DIM_PX {
-            return Err(CoreError::OutOfRange {
-                field: "overlay_frame_width_px",
-                value: i64::from(frame.width_px()),
-                min: 1,
-                max: i64::from(MAX_OVERLAY_DIM_PX),
-            });
-        }
-        if frame.height_px() > MAX_OVERLAY_DIM_PX {
-            return Err(CoreError::OutOfRange {
-                field: "overlay_frame_height_px",
-                value: i64::from(frame.height_px()),
-                min: 1,
-                max: i64::from(MAX_OVERLAY_DIM_PX),
-            });
-        }
+        validate_frame_dimensions(frame)?;
 
-        let (buf_w, buf_h) = (frame.width_px(), frame.height_px());
         if let Some(vp_id) = st.viewport_id {
             // wp_viewport::set_destination(width, height) (opcode 2)
             conn.send_request(vp_id, 2, None, |args| {
                 args.push_i32(st.width_px as i32)?;
                 args.push_i32(st.height_px as i32)
             })?;
-        } else if buf_w != st.width_px || buf_h != st.height_px {
+        } else if frame.width_px() != st.width_px || frame.height_px() != st.height_px {
             return Err(CoreError::Unsupported {
                 capability: "wp_viewporter_scaled_frame",
             });
         }
 
-        self.attach_argb8888_buffer(conn, st, buf_w, buf_h, |fd, stride| {
-            let width = usize::try_from(buf_w).unwrap_or(usize::MAX);
-            let row_bytes = width.saturating_mul(4);
-            let mut row = Vec::with_capacity(row_bytes);
-            for y in 0..buf_h {
-                row.clear();
-                let row_start = usize::try_from(y)
-                    .unwrap_or(usize::MAX)
-                    .saturating_mul(row_bytes);
-                let row_end = row_start.saturating_add(row_bytes);
-                let Some(source) = frame.rgba8().get(row_start..row_end) else {
-                    return Err(CoreError::BackendFailure {
-                        backend: "wayland_overlay",
-                        detail: "frame row escaped validated payload".to_owned(),
-                    });
-                };
-                for pixel in source.as_chunks::<4>().0 {
-                    row.extend_from_slice(&argb8888_opaque_pixel(pixel));
-                }
-                write_row(fd, &row, y, stride)?;
+        self.pump_frame_releases(conn)?;
+
+        let mut pools = self.frame_pools.borrow_mut();
+        let needs_new_pool = pools.get(output_name).is_none_or(|pool| {
+            pool.width_px != frame.width_px() || pool.height_px != frame.height_px()
+        });
+        if needs_new_pool {
+            if let Some(existing) = pools.get(output_name)
+                && existing.slots.iter().any(|slot| slot.in_use)
+            {
+                return Ok(false);
             }
-            Ok(())
+            if let Some(old_pool) = pools.remove(output_name) {
+                for slot in &old_pool.slots {
+                    // wl_buffer::destroy (opcode 0)
+                    conn.send_request(slot.buffer_id, 0, None, |_args| Ok(()))?;
+                    conn.retire_buffer_id(slot.buffer_id);
+                }
+            }
+            let pool = self.create_frame_pool(conn, frame.width_px(), frame.height_px())?;
+            pools.insert(output_name.to_owned(), pool);
+        }
+
+        let Some(pool) = pools.get_mut(output_name) else {
+            return Err(CoreError::BackendFailure {
+                backend: "wayland_overlay",
+                detail: "frame pool missing after creation".to_owned(),
+            });
+        };
+        let Some(index) = pool.slots.iter().position(|slot| !slot.in_use) else {
+            return Ok(false);
+        };
+
+        let slot = &mut pool.slots[index];
+        write_rgba8_frame(&slot.fd, frame, pool.width_px, pool.height_px)?;
+        slot.in_use = true;
+        let buffer_id = slot.buffer_id;
+
+        // wl_surface::attach (1), damage (2), commit (6)
+        conn.send_request(st.wl_surface_id, 1, None, |args| {
+            args.push_u32(buffer_id)?;
+            args.push_i32(0)?;
+            args.push_i32(0)
+        })?;
+        conn.send_request(st.wl_surface_id, 2, None, |args| {
+            args.push_i32(0)?;
+            args.push_i32(0)?;
+            args.push_i32(st.width_px as i32)?;
+            args.push_i32(st.height_px as i32)
+        })?;
+        conn.send_request(st.wl_surface_id, 6, None, |_args| Ok(()))?;
+        Ok(true)
+    }
+
+    fn create_frame_pool(
+        &self,
+        conn: &mut WaylandConnection,
+        width_px: u32,
+        height_px: u32,
+    ) -> Result<FramePool, CoreError> {
+        let stride = width_px.checked_mul(4).ok_or(CoreError::CapacityExceeded {
+            resource: "overlay_stride_bytes",
+            limit: MAX_FRAME_BYTES,
+        })?;
+        let size_bytes = u64::from(stride)
+            .checked_mul(u64::from(height_px))
+            .ok_or(CoreError::CapacityExceeded {
+                resource: "overlay_shm_bytes",
+                limit: MAX_FRAME_BYTES,
+            })?;
+        if size_bytes > MAX_FRAME_BYTES as u64 {
+            return Err(CoreError::CapacityExceeded {
+                resource: "overlay_shm_bytes",
+                limit: MAX_FRAME_BYTES,
+            });
+        }
+        let size_i32 = i32::try_from(size_bytes).map_err(|_| CoreError::CapacityExceeded {
+            resource: "overlay_shm_bytes",
+            limit: MAX_FRAME_BYTES,
+        })?;
+        let width_i32 = i32::try_from(width_px).map_err(|_| CoreError::CapacityExceeded {
+            resource: "overlay_width_px",
+            limit: MAX_FRAME_BYTES,
+        })?;
+        let height_i32 = i32::try_from(height_px).map_err(|_| CoreError::CapacityExceeded {
+            resource: "overlay_height_px",
+            limit: MAX_FRAME_BYTES,
+        })?;
+        let stride_i32 = i32::try_from(stride).map_err(|_| CoreError::CapacityExceeded {
+            resource: "overlay_stride_bytes",
+            limit: MAX_FRAME_BYTES,
+        })?;
+
+        let mut slots = Vec::with_capacity(FRAME_POOL_SIZE);
+        let mut id_to_index = HashMap::with_capacity(FRAME_POOL_SIZE);
+        for index in 0..FRAME_POOL_SIZE {
+            let fd = memfd_create(c"dimmer-frame", MemfdFlags::CLOEXEC).map_err(|err| {
+                CoreError::BackendFailure {
+                    backend: "wayland_overlay",
+                    detail: format!("memfd_create failed: {err}"),
+                }
+            })?;
+            ftruncate(&fd, size_bytes).map_err(|err| CoreError::BackendFailure {
+                backend: "wayland_overlay",
+                detail: format!("ftruncate failed: {err}"),
+            })?;
+
+            let pool_id = conn.alloc_id()?;
+            // wl_shm::create_pool (opcode 0)
+            conn.send_request(self.shm_id, 0, Some(fd.as_fd()), |args| {
+                args.push_u32(pool_id)?;
+                args.push_i32(size_i32)
+            })?;
+            let buffer_id = conn.alloc_id()?;
+            // wl_shm_pool::create_buffer (opcode 0)
+            conn.send_request(pool_id, 0, None, |args| {
+                args.push_u32(buffer_id)?;
+                args.push_i32(0)?;
+                args.push_i32(width_i32)?;
+                args.push_i32(height_i32)?;
+                args.push_i32(stride_i32)?;
+                args.push_u32(WL_SHM_FORMAT_ARGB8888)
+            })?;
+            // wl_shm_pool::destroy (opcode 1)
+            conn.send_request(pool_id, 1, None, |_args| Ok(()))?;
+            conn.register_buffer_id(buffer_id)?;
+
+            slots.push(FrameBufferSlot {
+                buffer_id,
+                fd,
+                in_use: false,
+            });
+            id_to_index.insert(buffer_id, index);
+        }
+
+        Ok(FramePool {
+            width_px,
+            height_px,
+            slots,
+            id_to_index,
         })
+    }
+
+    fn pump_frame_releases(&self, conn: &mut WaylandConnection) -> Result<(), CoreError> {
+        let mut pools = self.frame_pools.borrow_mut();
+        let mut deferred: Vec<OwnedEvent> = Vec::with_capacity(8);
+        let mut polls = 0usize;
+
+        loop {
+            while let Some(event) = conn.pop_event() {
+                if event.opcode == 0 {
+                    let mut released = false;
+                    for pool in pools.values_mut() {
+                        if let Some(&index) = pool.id_to_index.get(&event.object_id) {
+                            pool.slots[index].in_use = false;
+                            released = true;
+                            break;
+                        }
+                    }
+                    if released {
+                        continue;
+                    }
+                }
+                if deferred.len() >= MAX_DEFERRED_EVENTS {
+                    return Err(CoreError::CapacityExceeded {
+                        resource: "overlay_deferred_events",
+                        limit: MAX_DEFERRED_EVENTS,
+                    });
+                }
+                deferred.push(event);
+            }
+
+            if polls >= MAX_RELEASE_POLLS || !conn.poll_events_once()? {
+                break;
+            }
+            polls = polls.saturating_add(1);
+        }
+
+        for event in deferred {
+            conn.requeue_event(event)?;
+        }
+        Ok(())
     }
 
     /// Detaches any buffer from `output_name`, making the overlay fully transparent.
@@ -410,6 +589,13 @@ impl WaylandOverlayManager {
 
     /// Releases Wayland objects cleanly.
     pub fn destroy(self, conn: &mut WaylandConnection) -> Result<(), CoreError> {
+        for pool in self.frame_pools.borrow().values() {
+            for slot in &pool.slots {
+                // wl_buffer::destroy (opcode 0)
+                conn.send_request(slot.buffer_id, 0, None, |_args| Ok(()))?;
+                conn.retire_buffer_id(slot.buffer_id);
+            }
+        }
         for st in self.surfaces.values() {
             if let Some(vp) = st.viewport_id {
                 conn.send_request(vp, 0, None, |_args| Ok(()))?;
@@ -425,6 +611,57 @@ impl WaylandOverlayManager {
         let _ = (self.compositor_id, self.layer_shell_id);
         Ok(())
     }
+}
+
+fn validate_frame_dimensions(frame: &FrameView<'_>) -> Result<(), CoreError> {
+    if frame.width_px() > MAX_OVERLAY_DIM_PX {
+        return Err(CoreError::OutOfRange {
+            field: "overlay_frame_width_px",
+            value: i64::from(frame.width_px()),
+            min: 1,
+            max: i64::from(MAX_OVERLAY_DIM_PX),
+        });
+    }
+    if frame.height_px() > MAX_OVERLAY_DIM_PX {
+        return Err(CoreError::OutOfRange {
+            field: "overlay_frame_height_px",
+            value: i64::from(frame.height_px()),
+            min: 1,
+            max: i64::from(MAX_OVERLAY_DIM_PX),
+        });
+    }
+    Ok(())
+}
+
+fn write_rgba8_frame(
+    fd: &OwnedFd,
+    frame: &FrameView<'_>,
+    width_px: u32,
+    height_px: u32,
+) -> Result<(), CoreError> {
+    let width = usize::try_from(width_px).unwrap_or(usize::MAX);
+    let row_bytes = width.saturating_mul(4);
+    let stride = width_px.saturating_mul(4);
+    let mut row = Vec::with_capacity(row_bytes);
+
+    for y in 0..height_px {
+        row.clear();
+        let row_start = usize::try_from(y)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(row_bytes);
+        let row_end = row_start.saturating_add(row_bytes);
+        let Some(source) = frame.rgba8().get(row_start..row_end) else {
+            return Err(CoreError::BackendFailure {
+                backend: "wayland_overlay",
+                detail: "frame row escaped validated payload".to_owned(),
+            });
+        };
+        for pixel in source.as_chunks::<4>().0 {
+            row.extend_from_slice(&argb8888_opaque_pixel(pixel));
+        }
+        write_row(fd, &row, y, stride)?;
+    }
+    Ok(())
 }
 
 fn not_configured(output_name: &str) -> CoreError {

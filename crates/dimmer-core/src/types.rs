@@ -53,6 +53,11 @@ pub enum CoreError {
         /// Missing display identifier.
         id: String,
     },
+    /// Requested toplevel window was not found by the compositor.
+    WindowNotFound {
+        /// Query that matched no window.
+        query: String,
+    },
     /// Enumerator or store exceeded fixed safety limits.
     CapacityExceeded {
         /// Resource name.
@@ -79,6 +84,11 @@ pub enum CoreError {
         /// Timeout in milliseconds.
         timeout_ms: u64,
     },
+    /// Blocking operation was interrupted by a signal.
+    Interrupted {
+        /// Operation name.
+        operation: &'static str,
+    },
 }
 
 impl fmt::Display for CoreError {
@@ -92,6 +102,7 @@ impl fmt::Display for CoreError {
             } => write!(f, "{field} out of range: {value} (expected {min}..={max})"),
             Self::InvalidIdentifier { reason } => write!(f, "invalid identifier: {reason}"),
             Self::DisplayNotFound { id } => write!(f, "display not found: {id}"),
+            Self::WindowNotFound { query } => write!(f, "window not found: {query}"),
             Self::CapacityExceeded { resource, limit } => {
                 write!(f, "{resource} exceeded max capacity of {limit}")
             }
@@ -103,6 +114,7 @@ impl fmt::Display for CoreError {
                 operation,
                 timeout_ms,
             } => write!(f, "{operation} timed out after {timeout_ms} ms"),
+            Self::Interrupted { operation } => write!(f, "{operation} interrupted by signal"),
         }
     }
 }

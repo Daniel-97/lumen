@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dimmer_core::cinema::{
     FrameFilterPort, FramePresentationPort, FrameView, MAX_FRAME_BYTES, ScreenCapturePort,
@@ -15,6 +15,9 @@ use dimmer_linux::wayland_adapter::WaylandBackend;
 
 /// Sleep interval while holding the presented overlay (`100 ms`).
 const HOLD_POLL_MS: u64 = 100;
+
+/// Live capture/presentation target interval (`~30 fps`).
+const LIVE_FRAME_INTERVAL_US: u64 = 33_333;
 
 /// Runs `dimmer-cli cinema <display_id> <preset> [--save <path.ppm>]`.
 pub fn run(
@@ -79,6 +82,168 @@ pub fn run(
     backend.clear_frame(&id)?;
     backend.shutdown()?;
     println!("Cinema overlay cleared");
+    Ok(())
+}
+
+/// Runs `dimmer-cli window-capture <query> <preset> --save <path.ppm>`.
+pub fn capture_window_frame(
+    query: &str,
+    preset: CinemaPreset,
+    save_path: &Path,
+) -> Result<(), CoreError> {
+    let backend = WaylandBackend::connect_with_window_capture()?;
+    if !backend.has_toplevels() {
+        return Err(CoreError::Unsupported {
+            capability: "zwlr_foreign_toplevel_manager_v1",
+        });
+    }
+    if !backend.has_toplevel_export() {
+        return Err(CoreError::Unsupported {
+            capability: "hyprland_toplevel_export_manager_v1",
+        });
+    }
+
+    let window = backend.find_window(query)?;
+    println!(
+        "Selected window: {} (handle {})",
+        window.label(),
+        window.handle_id
+    );
+
+    let captured = backend.capture_window(window.handle_id)?;
+    println!(
+        "Captured {}x{} RGBA8 frame from window",
+        captured.width_px(),
+        captured.height_px()
+    );
+
+    let processor = CinemaProcessor::create(captured.width_px(), captured.height_px(), preset)?;
+    println!(
+        "GPU backend: {} | preset: {}",
+        processor.backend_name(),
+        preset.name()
+    );
+
+    let filtered = processor.filter_frame(&captured.view())?;
+    write_ppm(save_path, &filtered.view())?;
+    println!(
+        "Saved filtered window frame to {} ({} bytes)",
+        save_path.display(),
+        filtered.rgba8().len()
+    );
+
+    backend.shutdown()?;
+    Ok(())
+}
+
+/// Runs `dimmer-cli cinema-live <query> <preset>` until Ctrl+C.
+pub fn run_live(query: &str, preset: CinemaPreset) -> Result<(), CoreError> {
+    let backend = WaylandBackend::connect_with_cinema_live()?;
+    if !backend.has_toplevels() {
+        return Err(CoreError::Unsupported {
+            capability: "zwlr_foreign_toplevel_manager_v1",
+        });
+    }
+    if !backend.has_toplevel_export() {
+        return Err(CoreError::Unsupported {
+            capability: "hyprland_toplevel_export_manager_v1",
+        });
+    }
+    if !backend.has_overlay() {
+        return Err(CoreError::Unsupported {
+            capability: "zwlr_layer_shell_v1",
+        });
+    }
+
+    let window = backend.find_window(query)?;
+    let output_name = window
+        .output_ids
+        .first()
+        .and_then(|object_id| backend.output_name_for_id(*object_id))
+        .or_else(|| backend.first_output_name())
+        .ok_or(CoreError::Unsupported {
+            capability: "wayland_output",
+        })?
+        .to_owned();
+    let output_id = DisplayId::try_new(&output_name)?;
+
+    println!(
+        "Live window: {} (handle {}) -> output {}",
+        window.label(),
+        window.handle_id,
+        output_name
+    );
+
+    let initial = backend.capture_window(window.handle_id)?;
+    let mut processor = CinemaProcessor::create(initial.width_px(), initial.height_px(), preset)?;
+    println!(
+        "GPU backend: {} | preset: {} | {}x{}",
+        processor.backend_name(),
+        preset.name(),
+        processor.width_px(),
+        processor.height_px()
+    );
+    println!("Cinema live overlay active (press Ctrl+C to exit)");
+
+    let shutdown = crate::install_shutdown_flag()?;
+    let interval = Duration::from_micros(LIVE_FRAME_INTERVAL_US);
+    let started_at = Instant::now();
+    let mut presented_frames: u64 = 0;
+
+    while !shutdown.load(Ordering::SeqCst) {
+        let started = Instant::now();
+
+        let captured = match backend.capture_window(window.handle_id) {
+            Ok(frame) => frame,
+            Err(CoreError::Interrupted { .. }) => break,
+            Err(err) => {
+                eprintln!("window capture stopped: {err}");
+                break;
+            }
+        };
+
+        if captured.width_px() != processor.width_px()
+            || captured.height_px() != processor.height_px()
+        {
+            processor =
+                CinemaProcessor::create(captured.width_px(), captured.height_px(), preset)?;
+        }
+
+        let filtered = match processor.filter_frame(&captured.view()) {
+            Ok(frame) => frame,
+            Err(err) => {
+                eprintln!("GPU filter stopped: {err}");
+                break;
+            }
+        };
+
+        match backend.present_frame_status(&output_id, &filtered.view()) {
+            Ok(presented) => {
+                if presented {
+                    presented_frames = presented_frames.saturating_add(1);
+                }
+            }
+            Err(CoreError::Interrupted { .. }) => break,
+            Err(err) => {
+                eprintln!("overlay presentation stopped: {err}");
+                break;
+            }
+        }
+
+        if let Some(remaining) = interval.checked_sub(started.elapsed()) {
+            std::thread::sleep(remaining);
+        }
+    }
+
+    let clear_result = backend.clear_frame(&output_id);
+    let shutdown_result = backend.shutdown();
+    clear_result?;
+    shutdown_result?;
+    println!(
+        "Cinema live overlay cleared ({} frames in {:.1}s)",
+        presented_frames,
+        started_at.elapsed().as_secs_f64()
+    );
     Ok(())
 }
 
