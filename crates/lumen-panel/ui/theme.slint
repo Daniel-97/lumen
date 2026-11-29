@@ -1,0 +1,174 @@
+// Design tokens for the Lumen panel.
+//
+// Hand-off point for visual design: change the values below without touching
+// the layout. Every colour, spacing, radius, font size and fixed dimension used
+// in app.slint is read from here.
+//
+// Rules of the palette
+// - Dark-first, never pure black or pure white: the app itself lowers screen
+//   luminance, so surfaces stay in the 8-20 % lightness range.
+// - One accent (blue) for selection, focus and the primary action.
+// - Semantic colours are separate from the accent:
+//     success = "live / applied" (active window, active filter)
+//     warning = "temporary" (trial in progress)
+//     danger  = errors and destructive actions
+
+export global Theme {
+    // Surfaces (darkest to lightest)
+    out property <color> bg: #11141b;
+    out property <color> panel: #161a22;
+    out property <color> panel-raised: #1b202a;
+    out property <color> surface: #212632;
+    out property <color> surface-hover: #2a3040;
+    out property <color> surface-selected: #26324f;
+
+    // Lines
+    out property <color> border: #2a3040;
+    out property <color> border-strong: #3b4459;
+
+    // Text (all AA or better on bg / panel / surface)
+    out property <color> text: #e6e9f0;
+    out property <color> text-muted: #a3abbd;
+    out property <color> text-faint: #8a92a6;
+    out property <color> text-on-accent: #10131a;
+
+    // Accent
+    out property <color> accent: #7b9cf0;
+    out property <color> accent-strong: #a9bff8;
+    out property <color> accent-soft: #1f2a47;
+    out property <color> focus: #a9bff8;
+
+    // Semantic states
+    out property <color> success: #7cd29a;
+    out property <color> success-strong: #5ee08a;
+    out property <color> success-soft: #1b2e25;
+    out property <color> warning: #e3bd6a;
+    out property <color> warning-line: #e3bd6a66;
+    out property <color> danger: #f28b8b;
+    out property <color> danger-soft: #38202a;
+
+    // Spacing scale (4 / 8 / 12 / 16 / 24 grid)
+    out property <length> space-2xs: 2px;
+    out property <length> space-xs: 4px;
+    out property <length> space-sm: 8px;
+    out property <length> space-md: 12px;
+    out property <length> space-lg: 16px;
+    out property <length> space-xl: 24px;
+    out property <length> space-2xl: 32px;
+
+    // Radii (6 / 10 / 14)
+    out property <length> radius-sm: 6px;
+    out property <length> radius-md: 10px;
+    out property <length> radius-lg: 14px;
+    out property <length> radius-pill: 999px; // only for dots and bars
+
+    // Typography
+    out property <length> font-xs: 11px;
+    out property <length> font-sm: 12px;
+    out property <length> font-md: 13px;
+    out property <length> font-lg: 16px;
+    out property <length> font-xl: 20px;
+    out property <int> weight-regular: 400;
+    out property <int> weight-medium: 500;
+    out property <int> weight-semibold: 600;
+
+    // Strokes
+    out property <length> hairline: 1px;
+    out property <length> focus-width: 2px;
+    out property <length> applied-width: 3px;
+
+    // Component dimensions
+    out property <length> control-height: 32px;
+    out property <length> control-height-sm: 28px;
+    out property <length> switch-width: 34px;
+    out property <length> switch-height: 20px;
+    out property <length> switch-knob: 16px;
+    out property <length> header-height: 56px;
+    out property <length> statusbar-height: 32px;
+    out property <length> actionbar-height: 56px;
+    out property <length> row-height: 52px;
+    out property <length> filter-row-height: 44px;
+    out property <length> slider-row-height: 40px;
+    out property <length> trial-height: 72px;
+    out property <length> banner-height: 52px;
+    out property <length> text-2-lines: 32px;
+    out property <length> pill-height: 20px;
+    out property <length> primary-min-width: 120px;
+    out property <length> dot-size: 8px;
+    out property <length> selection-bar-width: 3px;
+    out property <length> selection-bar-height: 24px;
+    out property <length> slider-handle: 16px;
+    out property <length> slider-track: 4px;
+    out property <length> progress-height: 4px;
+    out property <length> chip-min-width: 112px;
+    out property <length> preset-card-min-width: 132px;
+    out property <length> preset-card-height: 136px;
+    out property <length> preset-thumb-height: 96px;
+    out property <length> preset-tile-label-height: 18px;
+    out property <float> preset-tile-scale: 0.74;
+    out property <length> preset-scanline-step: 3px;
+    out property <length> preset-scanline-height: 1px;
+    out property <int> preset-scanline-count: 48;
+    out property <length> pill-max-width: 120px;
+    out property <length> slider-label-width: 112px;
+    out property <length> slider-value-width: 52px;
+    out property <length> bigbar-height: 30px;
+    out property <length> bigbar-handle-width: 10px;
+    out property <length> bigbar-handle-overhang: 4px;
+
+    // Custom card gradients: direction hints only, no pure black/white.
+    out property <color> bigbar-light-start: #1b1e26;
+    out property <color> bigbar-light-end: #f1eee6;
+    out property <color> bigbar-warmth-start: #5b86d6;
+    out property <color> bigbar-warmth-mid: #cfd2d8;
+    out property <color> bigbar-warmth-end: #e8923c;
+    out property <brush> bigbar-light: @linear-gradient(90deg,
+        bigbar-light-start 0%, bigbar-light-end 100%);
+    out property <brush> bigbar-warmth: @linear-gradient(90deg,
+        bigbar-warmth-start 0%, bigbar-warmth-mid 50%, bigbar-warmth-end 100%);
+
+    // Responsive layout
+    out property <length> sidebar-width: 320px;
+    out property <length> sidebar-width-narrow: 256px;
+    out property <length> breakpoint-narrow: 920px;
+}
+
+// Colours for the drawn preset thumbnails. These are derived from applying
+// each preset to a neutral paper page (#f4f1ea / ink #2b2b2b / link #3b6fd1).
+// Unknown names deliberately fall back to neutral.
+export global Swatch {
+    out property <color> crt-scanline: #00000055;
+
+    public pure function page(name: string) -> color {
+        return name == "night" ? #e8c196
+            : name == "ultradark" ? #5a544e
+            : name == "ereader" ? #e9dbba
+            : name == "shadow" ? #f7f5f0
+            : name == "invert" ? #0b0e15
+            : name == "crt" ? #eef8d9
+            : name == "comic" ? #ffffff
+            : #f4f1ea;
+    }
+
+    public pure function ink(name: string) -> color {
+        return name == "night" ? #29221b
+            : name == "ultradark" ? #100f0e
+            : name == "ereader" ? #4a463c
+            : name == "shadow" ? #4a4a4a
+            : name == "invert" ? #d4d4d4
+            : name == "crt" ? #2a2f28
+            : name == "comic" ? #404040
+            : #2b2b2b;
+    }
+
+    public pure function link(name: string) -> color {
+        return name == "night" ? #3d587f
+            : name == "ultradark" ? #162745
+            : name == "ereader" ? #7d7664
+            : name == "shadow" ? #5b8fde
+            : name == "invert" ? #c4902e
+            : name == "crt" ? #3a7ac3
+            : name == "comic" ? #0080ff
+            : #3b6fd1;
+    }
+}

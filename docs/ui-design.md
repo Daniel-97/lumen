@@ -1,0 +1,117 @@
+# Lumen — UI declarativa (Slint)
+
+Il pannello è una UI **Slint**: il layout e lo stile vivono in file `.slint`
+dichiarativi, la logica resta in Rust. Questo è il punto di hand-off per un
+design fatto da un altro modello o da un designer.
+
+## File
+
+| File | Ruolo |
+|---|---|
+| `crates/lumen-panel/ui/theme.slint` | token di design: colori, spazi, radii, tipografia |
+| `crates/lumen-panel/ui/app.slint` | layout, componenti, stati e callback |
+| `crates/lumen-panel/src/controller.rs` | stato, trial, chiamate al backend |
+| `crates/lumen-panel/src/ui_bridge.rs` | mapping stato Rust ↔ proprietà/modelli Slint |
+| `crates/lumen-panel/build.rs` | compila `ui/app.slint` in Rust |
+
+Non serve CSS: Slint è già dichiarativo e supporta layout, colori, bordi,
+radius, tipografia, animazioni e stati. Un file `.slint` può essere modificato
+senza toccare la logica, purché i nomi di proprietà e callback restino gli
+stessi.
+
+## Hand-off consigliato
+
+Passa al modello di design:
+
+1. uno screenshot dell’app attuale;
+2. il contenuto di `ui/theme.slint`;
+3. il contenuto di `ui/app.slint`;
+4. la lista dei componenti qui sotto.
+
+Chiedi in uscita:
+
+- una versione aggiornata di `theme.slint` con i token;
+- eventuali modifiche a `app.slint` limitate a layout/stile;
+- nessuna modifica ai callback o alle proprietà `in`/`out` senza indicarlo.
+
+È utile chiedere esplicitamente:
+
+- palette e contrasto;
+- spaziature e radii;
+- scala tipografica;
+- stati normal/hover/pressed/disabled;
+- trattamento di lista finestre, card preset, slider, pill trial nella barra
+  del titolo;
+- cosa fare su finestre strette (< 840 px).
+
+## Token disponibili
+
+`theme.slint` espone:
+
+- superfici: `bg`, `panel`, `panel-raised`, `surface`, `surface-hover`,
+  `surface-selected`;
+- linee: `border`, `border-strong`;
+- testo: `text`, `text-muted`, `text-faint`;
+- accenti/stati: `accent`, `accent-strong`, `accent-soft`, `success`,
+  `warning`, `danger`, `danger-soft`;
+- spazi: `space-2xs` … `space-2xl`;
+- radii: `radius-sm`, `radius-md`, `radius-lg`, `radius-pill`;
+- tipografia: `font-xs` … `font-xl`, `weight-regular`/`medium`/`semibold`;
+- dimensioni: altezze header/status/actionbar/righe, slider, chip, sidebar,
+  breakpoint responsive.
+
+L’elenco completo e aggiornato è in `ui/theme.slint`.
+
+## Componenti in `app.slint`
+
+| Componente | Uso |
+|---|---|
+| `PresetTile` | tessera preset con miniatura, etichetta e stato applicato |
+| `ActionButton` | pulsanti primari/secondari |
+| `SidebarRow` | riga finestra nella lista |
+| `SliderRow` | label + slider sottile + valore |
+| `BigBar` | barra spessa con gradiente e maniglia verticale |
+| `CustomCard` | card Personalizzato con barre e sezione Avanzate |
+| `SystemRow` | riga “Tutto il sistema” con badge e interruttore |
+| `SystemSwitch` | interruttore on/off compatto del globale |
+| `MainWindow` | header, sidebar, contenuto, trial, footer |
+
+Proprietà e callback di `MainWindow` sono il contratto con Rust: non vanno
+rinominati senza aggiornare `ui_bridge.rs`.
+
+### Icone e miniature nel contratto
+
+- `WindowRow.icon: image` contiene l’icona dell’app, vuota se non risolta.
+- `MainWindow.selected-icon: image` contiene l’icona della finestra
+  selezionata.
+- Le miniature dei preset sono disegnate in Slint con `Swatch`; non vengono
+  catturate immagini della finestra.
+- `PresetRow.applied` indica che quel preset è il filtro attualmente attivo
+  sulla finestra selezionata; la tessera usa il bordo verde.
+- `MainWindow.custom-applied` fa lo stesso per la card Personalizzato.
+- `WindowRow.system: bool` distingue il badge grigio “sistema” da quello
+  verde del filtro proprio.
+- `MainWindow.system-selected`, `system-active` e `system-preset` descrivono
+  il bersaglio globale; `select-system()`, `toggle-system()` e
+  `remove-system()` sono le relative azioni.
+- `MainWindow.preset-description` è usato solo per l’avviso del sistema con
+  `invert`.
+
+## Vincoli pratici
+
+- Slint non usa CSS: i colori sono `#rrggbb` o `#rrggbbaa`, le misure sono
+  `px`/`rem`.
+- I layout disponibili sono `VerticalLayout`, `HorizontalLayout`,
+  `GridLayout`, `FlexboxLayout` (con wrap), `ScrollView`, `ListView`.
+- I widget standard (`Slider`, `ScrollView`, `ListView`) possono essere
+  sostituiti da componenti custom se il design lo richiede.
+- Le callback con parametri sono tipizzate: `callback select-window(string)`.
+- Per animazioni e stati usare `states [...]` e `animate` di Slint.
+- La UI deve restare usabile con la sola tastiera: `Esc` (cancella la
+  ricerca), `Ctrl+Enter`,
+  `Ctrl+F`, `Ctrl+R`, frecce su/giù.
+
+## Nota sulla licenza
+
+Slint è distribuito con licenza GPL-3.0, royalty-free 2.0 o commerciale.
+Valuta la licenza prima di distribuire il binario.

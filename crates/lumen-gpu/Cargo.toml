@@ -1,0 +1,18 @@
+[package]
+name = "lumen-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Portable GPU shader engine (wgpu: Vulkan + GLES3 fallback) for visual filters."
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+lumen-core = { path = "../lumen-core" }
+wgpu = { version = "24", default-features = false, features = ["wgsl"] }
+pollster = "0.4"
+
+[dev-dependencies]
+naga = { version = "24", features = ["wgsl-in"] }
+
+[lints]
+workspace = true

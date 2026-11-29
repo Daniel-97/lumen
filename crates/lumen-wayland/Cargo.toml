@@ -1,0 +1,13 @@
+[package]
+name = "lumen-wayland"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust Wayland wire client for wlr-gamma-control-unstable-v1 and wlr-layer-shell-v1."
+
+[dependencies]
+lumen-core = { path = "../lumen-core" }
+rustix = { version = "1.1.6", features = ["fs", "mm", "net", "event"] }
+
+[lints]
+workspace = true

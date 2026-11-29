@@ -1,0 +1,1774 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Swatch, Theme } from "theme.slint";
+
+export struct WindowRow {
+    address: string,
+    label: string,
+    detail: string,
+    icon: image,
+    active: bool,
+    selected: bool,
+    badge: string,
+    system: bool,
+}
+
+export struct PresetRow {
+    name: string,
+    label: string,
+    applied: bool,
+}
+
+export struct FilterRow {
+    address: string,
+    label: string,
+    preset: string,
+}
+
+// ---------------------------------------------------------------------------
+// Building blocks
+// ---------------------------------------------------------------------------
+
+// Keyboard focus outline. Placed as the last visual child of a control; the
+// control passes its own size and radius.
+component FocusRing inherits Rectangle {
+    in property <bool> active: false;
+    in property <length> radius: Theme.radius-md;
+
+    background: transparent;
+    border-radius: root.radius;
+    border-width: root.active ? Theme.focus-width : 0px;
+    border-color: Theme.focus;
+}
+
+component SectionTitle inherits Text {
+    color: Theme.text-muted;
+    font-size: Theme.font-sm;
+    font-weight: Theme.weight-semibold;
+    vertical-alignment: center;
+}
+
+component Pill inherits Rectangle {
+    in property <string> text;
+    in property <color> fg: Theme.text-muted;
+    in property <color> fill: Theme.surface;
+
+    height: Theme.pill-height;
+    max-width: Theme.pill-max-width;
+    border-radius: Theme.radius-sm;
+    background: root.fill;
+
+    HorizontalLayout {
+        padding-left: Theme.space-sm;
+        padding-right: Theme.space-sm;
+
+        Text {
+            text: root.text;
+            color: root.fg;
+            font-size: Theme.font-xs;
+            font-weight: Theme.weight-medium;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component PresetTile inherits Rectangle {
+    in property <PresetRow> preset;
+    in property <bool> applied: false;
+    callback clicked();
+
+    height: self.width * 10 / 16 + Theme.preset-tile-label-height + Theme.space-xs;
+
+    accessible-role: button;
+    accessible-label: root.preset.label;
+    accessible-action-default => { root.clicked(); }
+
+    thumb := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.width * 10 / 16;
+        border-radius: Theme.radius-md;
+        border-width: root.applied ? Theme.applied-width : Theme.hairline;
+        border-color: root.applied
+            ? Theme.success-strong
+            : (touch.has-hover ? Theme.border-strong : Theme.border);
+        background: Swatch.page(root.preset.name);
+        clip: true;
+
+        property <length> inset: self.width * 0.08;
+        property <length> line-height: self.height * 0.04;
+        property <length> link-height: self.height * 0.04;
+
+        // Four ink lines in the upper part of the page.
+        Rectangle {
+            x: thumb.inset;
+            y: thumb.height * 0.14;
+            width: thumb.width * 0.88;
+            height: thumb.line-height;
+            background: Swatch.ink(root.preset.name);
+        }
+        Rectangle {
+            x: thumb.inset;
+            y: thumb.height * 0.26;
+            width: thumb.width * 0.80;
+            height: thumb.line-height;
+            background: Swatch.ink(root.preset.name);
+        }
+        Rectangle {
+            x: thumb.inset;
+            y: thumb.height * 0.38;
+            width: thumb.width * 0.88;
+            height: thumb.line-height;
+            background: Swatch.ink(root.preset.name);
+        }
+        Rectangle {
+            x: thumb.inset;
+            y: thumb.height * 0.50;
+            width: thumb.width * 0.50;
+            height: thumb.line-height;
+            background: Swatch.ink(root.preset.name);
+        }
+
+        // Link bar.
+        Rectangle {
+            x: thumb.inset;
+            y: thumb.height * 0.67;
+            width: thumb.width * 0.30;
+            height: thumb.link-height;
+            background: Swatch.link(root.preset.name);
+        }
+
+        // CRT scanlines.
+        if root.preset.name == "crt" : Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+
+            for index in Theme.preset-scanline-count : Rectangle {
+                x: 0px;
+                y: index * Theme.preset-scanline-step;
+                width: parent.width;
+                height: Theme.preset-scanline-height;
+                background: Swatch.crt-scanline;
+                visible: self.y < parent.height;
+            }
+        }
+
+        // Custom cursor glyph in the lower-right corner.
+        if root.preset.name == "custom" : Rectangle {
+            x: thumb.width * 0.70;
+            y: thumb.height * 0.66;
+            width: thumb.width * 0.22;
+            height: thumb.height * 0.22;
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width * 0.70;
+                height: parent.height * 0.12;
+                background: Swatch.ink("custom");
+            }
+            Rectangle {
+                x: 0px;
+                y: parent.height * 0.40;
+                width: parent.width * 0.85;
+                height: parent.height * 0.12;
+                background: Swatch.ink("custom");
+            }
+            Rectangle {
+                x: 0px;
+                y: parent.height * 0.80;
+                width: parent.width * 0.55;
+                height: parent.height * 0.12;
+                background: Swatch.ink("custom");
+            }
+            Rectangle {
+                x: parent.width * 0.88;
+                y: parent.height * 0.38;
+                width: parent.width * 0.18;
+                height: parent.height * 0.24;
+                border-radius: Theme.radius-pill;
+                background: Swatch.link("custom");
+            }
+        }
+    }
+
+    label := Text {
+        x: 0px;
+        y: thumb.height + Theme.space-xs;
+        width: root.width;
+        height: Theme.preset-tile-label-height;
+        text: root.preset.label;
+        color: root.applied ? Theme.success-strong : Theme.text-muted;
+        font-size: Theme.font-sm;
+        font-weight: root.applied ? Theme.weight-semibold : Theme.weight-regular;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    FocusRing {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        radius: Theme.radius-md;
+        active: fs.has-focus;
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (!event.modifiers.control && (event.text == Key.Return || event.text == " ")) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// variant: "primary" | "secondary" | "quiet" | "danger"
+component ActionButton inherits Rectangle {
+    in property <string> text;
+    in property <string> variant: "secondary";
+    in property <bool> enabled: true;
+    in property <bool> compact: false;
+    callback clicked();
+
+    property <bool> is-primary: root.variant == "primary";
+    property <bool> is-secondary: root.variant == "secondary";
+    property <bool> is-danger: root.variant == "danger";
+    property <bool> hot: touch.has-hover || touch.pressed;
+
+    height: root.compact ? Theme.control-height-sm : Theme.control-height;
+    min-width: label.preferred-width + Theme.space-lg * 2;
+    preferred-width: label.preferred-width + Theme.space-lg * 2;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-md;
+
+    background: !root.enabled
+        ? (root.is-primary || root.is-secondary ? Theme.surface : transparent)
+        : (root.is-primary
+            ? (root.hot ? Theme.accent-strong : Theme.accent)
+            : (root.is-danger
+                ? (root.hot ? Theme.danger-soft : transparent)
+                : (touch.pressed
+                    ? Theme.surface-selected
+                    : (touch.has-hover ? Theme.surface-hover : (root.is-secondary ? Theme.surface : transparent)))));
+    border-width: Theme.hairline;
+    border-color: !root.enabled
+        ? (root.is-primary || root.is-secondary ? Theme.border : transparent)
+        : (root.is-primary
+            ? transparent
+            : (root.is-danger
+                ? (root.hot ? Theme.danger : Theme.border-strong)
+                : (root.is-secondary ? Theme.border-strong : transparent)));
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    label := Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: !root.enabled
+            ? Theme.text-faint
+            : (root.is-primary
+                ? Theme.text-on-accent
+                : (root.is-danger ? Theme.danger : (root.hot ? Theme.text : (root.is-secondary ? Theme.text : Theme.text-muted))));
+        font-size: Theme.font-sm;
+        font-weight: Theme.weight-semibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    FocusRing {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        radius: Theme.radius-md;
+        active: fs.has-focus && root.enabled;
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (root.enabled && !event.modifiers.control && (event.text == Key.Return || event.text == " ")) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+
+// Small on/off switch used by the system pill.
+component SystemSwitch inherits Rectangle {
+    in property <bool> active: false;
+    callback toggled();
+
+    width: Theme.switch-width;
+    height: Theme.switch-height;
+    border-radius: Theme.radius-pill;
+    background: root.active ? Theme.accent : Theme.surface;
+    border-width: Theme.hairline;
+    border-color: root.active ? Theme.accent : Theme.border;
+
+    accessible-role: button;
+    accessible-label: "Interruttore effetto di sistema";
+    accessible-action-default => { root.toggled(); }
+
+    Rectangle {
+        x: root.active
+            ? root.width - Theme.switch-knob - Theme.space-2xs
+            : Theme.space-2xs;
+        y: (root.height - Theme.switch-knob) / 2;
+        width: Theme.switch-knob;
+        height: Theme.switch-knob;
+        border-radius: Theme.radius-pill;
+        background: Theme.text;
+        border-width: Theme.hairline;
+        border-color: Theme.bg;
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.toggled();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            fs.focus();
+            root.toggled();
+        }
+    }
+
+    if fs.has-focus : Rectangle {
+        x: -Theme.focus-width;
+        y: -Theme.focus-width;
+        width: parent.width + Theme.focus-width * 2;
+        height: parent.height + Theme.focus-width * 2;
+        border-radius: Theme.radius-pill;
+        border-width: Theme.focus-width;
+        border-color: Theme.focus;
+    }
+}
+
+// System target row at the top of the sidebar.
+component SystemRow inherits Rectangle {
+    in property <bool> selected: false;
+    in property <bool> active: false;
+    in property <string> preset;
+    callback clicked();
+    callback toggled();
+
+    height: Theme.row-height;
+    accessible-role: button;
+    accessible-label: "Tutto il sistema";
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => {
+            row-fs.focus();
+            root.clicked();
+        }
+    }
+
+    card := Rectangle {
+        x: 0px;
+        y: Theme.space-2xs;
+        width: parent.width;
+        height: parent.height - Theme.space-2xs * 2;
+        border-radius: Theme.radius-md;
+        background: root.selected
+            ? Theme.surface-selected
+            : (touch.has-hover ? Theme.surface-hover : transparent);
+        border-width: row-fs.has-focus ? Theme.focus-width : Theme.hairline;
+        border-color: row-fs.has-focus ? Theme.focus : Theme.border-strong;
+
+        if root.selected : Rectangle {
+            x: 0px;
+            y: (parent.height - Theme.selection-bar-height) / 2;
+            width: Theme.selection-bar-width;
+            height: Theme.selection-bar-height;
+            border-radius: Theme.radius-pill;
+            background: Theme.accent;
+        }
+
+        HorizontalLayout {
+            padding-left: Theme.space-md;
+            padding-right: Theme.space-md;
+            spacing: Theme.space-sm;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: Theme.space-2xs;
+
+                Text {
+                    text: "Tutto il sistema";
+                    color: Theme.text;
+                    font-size: Theme.font-md;
+                    font-weight: root.selected ? Theme.weight-semibold : Theme.weight-regular;
+                    overflow: elide;
+                }
+                Text {
+                    text: "Finestre senza filtro proprio";
+                    color: Theme.text-faint;
+                    font-size: Theme.font-xs;
+                    overflow: elide;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                HorizontalLayout {
+                    spacing: Theme.space-sm;
+                    alignment: center;
+
+                    if root.active : Pill {
+                        max-width: Theme.pill-max-width;
+                        text: root.preset;
+                        fg: Theme.success;
+                        fill: Theme.success-soft;
+                    }
+
+                    SystemSwitch {
+                        active: root.active;
+                        toggled => { root.toggled(); }
+                    }
+                }
+            }
+        }
+    }
+
+    row-fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+component SidebarRow inherits Rectangle {
+    in property <WindowRow> entry;
+    in property <bool> compact: false;
+    callback clicked();
+
+    height: Theme.row-height;
+
+    card := Rectangle {
+        x: 0px;
+        y: Theme.space-2xs;
+        width: parent.width;
+        height: parent.height - Theme.space-2xs * 2;
+        border-radius: Theme.radius-md;
+        background: root.entry.selected
+            ? Theme.surface-selected
+            : (touch.has-hover ? Theme.surface-hover : transparent);
+
+        if root.entry.selected : Rectangle {
+            x: 0px;
+            y: (parent.height - Theme.selection-bar-height) / 2;
+            width: Theme.selection-bar-width;
+            height: Theme.selection-bar-height;
+            border-radius: Theme.radius-pill;
+            background: Theme.accent;
+        }
+
+        HorizontalLayout {
+            padding-left: Theme.space-md;
+            padding-right: Theme.space-md;
+            spacing: Theme.space-sm;
+
+            VerticalLayout {
+                width: 28px;
+                alignment: center;
+
+                if root.entry.icon.width > 0 : Image {
+                    width: 26px;
+                    height: 26px;
+                    source: root.entry.icon;
+                    image-fit: contain;
+                }
+
+                if root.entry.icon.width == 0 : Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: Theme.radius-sm;
+                    background: Theme.surface;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: Theme.space-2xs;
+
+                HorizontalLayout {
+                    spacing: Theme.space-sm;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.entry.label;
+                        color: Theme.text;
+                        font-size: Theme.font-md;
+                        font-weight: root.entry.selected ? Theme.weight-semibold : Theme.weight-regular;
+                        overflow: elide;
+                    }
+
+                    if root.entry.active : VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: Theme.dot-size;
+                            height: Theme.dot-size;
+                            border-radius: Theme.radius-pill;
+                            background: Theme.success;
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.space-sm;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.entry.detail;
+                        color: Theme.text-faint;
+                        font-size: Theme.font-xs;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    if root.entry.badge != "" : Pill {
+                        max-width: root.compact ? Theme.pill-max-width * 2 / 3 : Theme.pill-max-width;
+                        text: root.entry.badge;
+                        fg: Theme.success;
+                        fill: Theme.success-soft;
+                    }
+
+                    if root.entry.badge == "" && root.entry.system : Pill {
+                        max-width: root.compact ? Theme.pill-max-width * 2 / 3 : Theme.pill-max-width;
+                        text: "sistema";
+                        fg: Theme.text-faint;
+                        fill: Theme.surface;
+                    }
+                }
+            }
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+// Custom slider: themed, keyboard-operable (Left/Right), fires `edited` only on
+// user input.
+component ThemedSlider inherits Rectangle {
+    in property <float> minimum: 0.0;
+    in property <float> maximum: 1.0;
+    in-out property <float> value;
+    in property <float> step: 0.05;
+    callback edited();
+
+    property <float> fraction: root.maximum > root.minimum
+        ? Math.clamp((root.value - root.minimum) / (root.maximum - root.minimum), 0.0, 1.0)
+        : 0.0;
+    property <length> travel: root.width - Theme.slider-handle;
+
+    height: Theme.control-height;
+    accessible-role: slider;
+    accessible-value: "\{root.value}";
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+
+    function set-from-x(x: length) {
+        root.value = root.minimum
+            + Math.clamp((x - Theme.slider-handle / 2) / root.travel, 0.0, 1.0)
+            * (root.maximum - root.minimum);
+        root.edited();
+    }
+
+    function nudge(delta: float) {
+        root.value = Math.clamp(root.value + delta, root.minimum, root.maximum);
+        root.edited();
+    }
+
+    // Track
+    Rectangle {
+        x: Theme.slider-handle / 2;
+        y: (parent.height - Theme.slider-track) / 2;
+        width: root.travel;
+        height: Theme.slider-track;
+        border-radius: Theme.radius-pill;
+        background: Theme.border-strong;
+    }
+
+    // Filled part
+    Rectangle {
+        x: Theme.slider-handle / 2;
+        y: (parent.height - Theme.slider-track) / 2;
+        width: root.travel * root.fraction;
+        height: Theme.slider-track;
+        border-radius: Theme.radius-pill;
+        background: Theme.accent;
+    }
+
+    // Handle
+    Rectangle {
+        x: root.travel * root.fraction;
+        y: (parent.height - Theme.slider-handle) / 2;
+        width: Theme.slider-handle;
+        height: Theme.slider-handle;
+        border-radius: Theme.radius-pill;
+        background: Theme.text;
+        border-width: fs.has-focus || touch.pressed ? Theme.focus-width : 0px;
+        border-color: Theme.focus;
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) {
+                root.nudge(-root.step);
+                return accept;
+            }
+            if (event.text == Key.RightArrow) {
+                root.nudge(root.step);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                fs.focus();
+                root.set-from-x(self.mouse-x);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.set-from-x(self.mouse-x);
+            }
+        }
+    }
+}
+
+component SliderRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> caption: "";
+    in property <float> minimum;
+    in property <float> maximum;
+    in-out property <float> value;
+    in property <bool> signed: false;
+    callback edited();
+
+    property <int> hundredths: Math.round(Math.abs(root.value) * 100);
+    property <int> whole: Math.floor(root.hundredths / 100);
+    property <int> frac: root.hundredths - root.whole * 100;
+    property <string> sign: root.hundredths == 0
+        ? ""
+        : (root.value < 0 ? "−" : (root.signed ? "+" : ""));
+
+    spacing: Theme.space-md;
+    height: Theme.slider-row-height;
+
+    VerticalLayout {
+        width: Theme.slider-label-width;
+        alignment: center;
+
+        Text {
+            text: root.label;
+            color: Theme.text;
+            font-size: Theme.font-sm;
+            overflow: elide;
+        }
+
+        if root.caption != "" : Text {
+            text: root.caption;
+            color: Theme.text-faint;
+            font-size: Theme.font-xs;
+            overflow: elide;
+        }
+    }
+
+    ThemedSlider {
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: (root.maximum - root.minimum) / 24;
+        value <=> root.value;
+        edited => { root.edited(); }
+    }
+
+    Text {
+        width: Theme.slider-value-width;
+        text: "\{root.sign}\{root.whole}.\{root.frac < 10 ? "0" : ""}\{root.frac}";
+        color: Theme.text-muted;
+        font-size: Theme.font-sm;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+// Wide custom-setting bar: gradient background with a vertical pill handle.
+// Left/Right nudge by 1/24 of the range; Up/Down is left to the window so
+// window navigation keeps working.
+component BigBar inherits VerticalLayout {
+    in property <string> label;
+    in property <string> caption;
+    in property <brush> fill: Theme.panel-raised;
+    in property <float> minimum: 0.0;
+    in property <float> maximum: 1.0;
+    in property <bool> percent: false;
+    in-out property <float> value;
+    callback edited();
+
+    property <float> fraction: root.maximum > root.minimum
+        ? Math.clamp((root.value - root.minimum) / (root.maximum - root.minimum), 0.0, 1.0)
+        : 0.0;
+    property <int> hundredths: Math.round(Math.abs(root.value) * 100);
+    property <int> whole: Math.floor(root.hundredths / 100);
+    property <int> frac: root.hundredths - root.whole * 100;
+    property <string> sign: root.hundredths == 0 ? "" : (root.value < 0 ? "−" : "+");
+    property <string> shown: root.percent
+        ? "\{Math.round(root.value * 100)}%"
+        : "\{root.sign}\{root.whole}.\{root.frac < 10 ? "0" : ""}\{root.frac}";
+
+    accessible-role: slider;
+    accessible-value: root.shown;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: (root.maximum - root.minimum) / 24;
+
+    spacing: Theme.space-xs;
+
+    function set-from-x(x: length) {
+        root.value = root.minimum
+            + Math.clamp((x - Theme.bigbar-handle-width / 2)
+                / (root.width - Theme.bigbar-handle-width), 0.0, 1.0)
+            * (root.maximum - root.minimum);
+        root.edited();
+    }
+
+    function nudge(delta: float) {
+        root.value = Math.clamp(root.value + delta, root.minimum, root.maximum);
+        root.edited();
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-sm;
+
+        Text {
+            text: root.label;
+            color: Theme.text;
+            font-size: Theme.font-md;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.shown;
+            color: Theme.text-muted;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: Theme.hairline;
+        }
+        Text {
+            text: root.caption;
+            color: Theme.text-faint;
+            font-size: Theme.font-xs;
+            vertical-alignment: center;
+        }
+    }
+
+    bar := Rectangle {
+        width: 100%;
+        height: Theme.bigbar-height;
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            border-radius: Theme.radius-md;
+            background: root.fill;
+            border-width: Theme.hairline;
+            border-color: Theme.border;
+        }
+
+        // Ring outside the bar so it stays visible over both gradient ends.
+        if fs.has-focus : Rectangle {
+            x: -Theme.focus-width;
+            y: -Theme.focus-width;
+            width: parent.width + Theme.focus-width * 2;
+            height: parent.height + Theme.focus-width * 2;
+            border-radius: Theme.radius-md;
+            border-width: Theme.focus-width;
+            border-color: Theme.focus;
+        }
+
+        // Taller than the bar: covers the focus ring at the handle position.
+        Rectangle {
+            x: (parent.width - Theme.bigbar-handle-width) * root.fraction;
+            y: -Theme.bigbar-handle-overhang;
+            width: Theme.bigbar-handle-width;
+            height: Theme.bigbar-height + Theme.bigbar-handle-overhang * 2;
+            border-radius: Theme.radius-pill;
+            background: Theme.text;
+            border-width: Theme.hairline;
+            border-color: Theme.bg;
+        }
+
+        fs := FocusScope {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            focus-on-click: false;
+            key-pressed(event) => {
+                if (event.text == Key.LeftArrow) {
+                    root.nudge(-(root.maximum - root.minimum) / 24);
+                    return accept;
+                }
+                if (event.text == Key.RightArrow) {
+                    root.nudge((root.maximum - root.minimum) / 24);
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        touch := TouchArea {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            mouse-cursor: pointer;
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                    fs.focus();
+                    root.set-from-x(self.mouse-x);
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    root.set-from-x(self.mouse-x);
+                }
+            }
+        }
+    }
+}
+
+// Custom preset card: two wide bars plus a collapsible advanced section.
+// `advanced-open` stays private to the card and starts closed.
+component CustomCard inherits Rectangle {
+    in property <bool> applied: false;
+    in property <string> hint;
+    in-out property <float> brightness: 1.0;
+    in-out property <float> contrast: 1.0;
+    in-out property <float> saturation: 1.0;
+    in-out property <float> temperature: 0.0;
+    callback edited();
+    callback reset();
+
+    property <bool> advanced-open: false;
+
+    border-radius: Theme.radius-lg;
+    background: Theme.panel-raised;
+    border-width: root.applied ? Theme.applied-width : Theme.hairline;
+    border-color: root.applied ? Theme.success-strong : Theme.border;
+
+    VerticalLayout {
+        padding: Theme.space-lg;
+        spacing: Theme.space-lg;
+
+        HorizontalLayout {
+            Text {
+                text: "Personalizzato";
+                color: root.applied ? Theme.success-strong : Theme.text;
+                font-size: Theme.font-md;
+                font-weight: Theme.weight-semibold;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            ActionButton {
+                text: "Reset";
+                compact: true;
+                clicked => { root.reset(); }
+            }
+        }
+
+        BigBar {
+            label: "Luce";
+            caption: "più scuro ↔ più chiaro";
+            fill: Theme.bigbar-light;
+            minimum: 0.30;
+            maximum: 1.50;
+            percent: true;
+            value <=> root.brightness;
+            edited => { root.edited(); }
+        }
+
+        BigBar {
+            label: "Calore";
+            caption: "freddo ↔ caldo";
+            fill: Theme.bigbar-warmth;
+            minimum: -1.00;
+            maximum: 1.00;
+            value <=> root.temperature;
+            edited => { root.edited(); }
+        }
+
+        VerticalLayout {
+            spacing: Theme.space-sm;
+
+            toggle := Rectangle {
+                height: Theme.filter-row-height;
+                border-radius: Theme.radius-md;
+                background: toggle-touch.has-hover ? Theme.surface-hover : transparent;
+                border-width: toggle-fs.has-focus ? Theme.focus-width : 0px;
+                border-color: Theme.focus;
+
+                accessible-role: button;
+                accessible-label: "Avanzate: contrasto e saturazione";
+                accessible-action-default => {
+                    root.advanced-open = !root.advanced-open;
+                }
+
+                HorizontalLayout {
+                    padding-left: Theme.space-md;
+                    padding-right: Theme.space-md;
+                    spacing: Theme.space-sm;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Avanzate: contrasto e saturazione";
+                        color: Theme.text;
+                        font-size: Theme.font-sm;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.advanced-open ? "Nascondi" : "Mostra";
+                        color: Theme.text-muted;
+                        font-size: Theme.font-sm;
+                        vertical-alignment: center;
+                    }
+                }
+
+                toggle-fs := FocusScope {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    focus-on-click: false;
+                    key-pressed(event) => {
+                        if (event.text == Key.Return || event.text == Key.Space) {
+                            root.advanced-open = !root.advanced-open;
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+
+                toggle-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        toggle-fs.focus();
+                        root.advanced-open = !root.advanced-open;
+                    }
+                }
+            }
+
+            if root.advanced-open : VerticalLayout {
+                spacing: Theme.space-xs;
+
+                SliderRow {
+                    label: "Contrasto";
+                    minimum: 0.50;
+                    maximum: 1.80;
+                    value <=> root.contrast;
+                    edited => { root.edited(); }
+                }
+                SliderRow {
+                    label: "Saturazione";
+                    minimum: 0.00;
+                    maximum: 1.80;
+                    value <=> root.saturation;
+                    edited => { root.edited(); }
+                }
+            }
+        }
+
+        if root.hint != "" : Text {
+            height: Theme.text-2-lines;
+            text: root.hint;
+            color: Theme.text-faint;
+            font-size: Theme.font-xs;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: bottom;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Main window
+// ---------------------------------------------------------------------------
+
+export component MainWindow inherits Window {
+    title: "Lumen — filtri per finestra";
+    preferred-width: 1040px;
+    preferred-height: 720px;
+    min-width: 840px;
+    min-height: 560px;
+    background: Theme.bg;
+    default-font-size: Theme.font-md;
+    forward-focus: shortcut-scope;
+
+    in-out property <string> search;
+    in property <[WindowRow]> windows: [];
+    in property <[PresetRow]> presets: [];
+    in property <[FilterRow]> filters: [];
+
+    in property <bool> has-selection: false;
+    in property <string> selected-title;
+    in property <image> selected-icon;
+    in property <string> selected-detail;
+    in property <string> selected-filter;
+    in property <bool> has-filter: false;
+
+    in property <bool> custom-visible: false;
+    in property <bool> custom-applied: false;
+    in-out property <float> brightness: 1.0;
+    in-out property <float> contrast: 1.0;
+    in-out property <float> saturation: 1.0;
+    in-out property <float> temperature: 0.0;
+    in property <string> custom-hint;
+    in property <string> preset-description;
+
+    in property <bool> system-selected: false;
+    in property <bool> system-active: false;
+    in property <string> system-preset;
+
+    in property <bool> trial-visible: false;
+    in property <bool> trial-paused: false;
+    in property <float> trial-fraction: 1.0;
+    in property <string> trial-text;
+    in property <string> trial-window;
+
+    in property <bool> can-apply: false;
+    in property <string> status;
+    in property <string> error;
+
+    callback refresh();
+    callback select-active();
+    callback select-window(string);
+    callback select-preset(string);
+    callback apply();
+    callback keep();
+    callback revert();
+    callback remove-filter(string);
+    callback clear-filters();
+    callback retry();
+    callback search-changed();
+    callback reset-custom();
+    callback reset-window();
+    callback select-system();
+    callback toggle-system();
+    callback remove-system();
+    callback custom-changed();
+    callback select-prev();
+    callback select-next();
+
+    property <bool> narrow: root.width < Theme.breakpoint-narrow;
+
+    shortcut-scope := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        focus-on-tab-navigation: false;
+
+        KeyBinding {
+            keys: @keys(Control + R);
+            activated => { root.refresh(); }
+        }
+        KeyBinding {
+            keys: @keys(Control + F);
+            activated => { search-field.focus(); }
+        }
+        KeyBinding {
+            keys: @keys(Control + Return);
+            activated => {
+                if (root.can-apply) {
+                    root.apply();
+                }
+            }
+        }
+
+        // Type-to-search anywhere: the first printable key focuses the search
+        // field and starts the query, even when a card or button has focus.
+        capture-key-pressed(event) => {
+            if (!search-field.has-focus
+                && !event.modifiers.control
+                && !event.modifiers.meta
+                && event.text != ""
+                && event.text != Key.Escape
+                && event.text != Key.Return
+                && event.text != Key.Tab
+                && event.text != Key.Backtab
+                && event.text != Key.Backspace
+                && event.text != Key.Delete
+                && event.text != Key.Space
+                && event.text != Key.UpArrow
+                && event.text != Key.DownArrow
+                && event.text != Key.LeftArrow
+                && event.text != Key.RightArrow
+                && event.text != Key.Home
+                && event.text != Key.End
+                && event.text != Key.PageUp
+                && event.text != Key.PageDown
+                && event.text != Key.Insert) {
+                search-field.text = search-field.text + event.text;
+                search-field.focus();
+                search-field.set-selection-offsets(1000000, 1000000);
+                root.search-changed();
+                return accept;
+            }
+            reject
+        }
+
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (root.search != "") {
+                    root.search = "";
+                    root.search-changed();
+                }
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.select-next();
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.select-prev();
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            // ------------------------------------------------------------ Header
+            Rectangle {
+                height: Theme.header-height;
+                background: Theme.panel;
+
+                HorizontalLayout {
+                    padding-left: Theme.space-xl;
+                    padding-right: Theme.space-xl;
+                    spacing: Theme.space-md;
+
+                    VerticalLayout {
+                        horizontal-stretch: 0;
+                        spacing: Theme.space-2xs;
+                        alignment: center;
+
+                        Text {
+                            text: "Lumen";
+                            color: Theme.text;
+                            font-size: Theme.font-lg;
+                            font-weight: Theme.weight-semibold;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: "Filtri per finestra";
+                            color: Theme.text-muted;
+                            font-size: Theme.font-xs;
+                            overflow: elide;
+                        }
+                    }
+
+                    // Global reset: clears window filters and the system effect.
+                    if root.filters.length > 0 || root.system-active : VerticalLayout {
+                        alignment: center;
+                        ActionButton {
+                            text: "Reset";
+                            compact: true;
+                            accessible-label: "Rimuovi tutti i filtri attivi";
+                            clicked => { root.clear-filters(); }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+
+                    // Trial countdown lives in the title bar: it stays visible
+                    // without pushing the content down.
+                    if root.trial-visible : VerticalLayout {
+                        horizontal-stretch: 0;
+                        alignment: center;
+
+                        Rectangle {
+                            width: root.narrow ? 320px : 380px;
+                            height: 44px;
+                            border-radius: Theme.radius-pill;
+                            background: Theme.panel-raised;
+                            border-width: Theme.hairline;
+                            border-color: root.trial-paused ? Theme.border : Theme.warning-line;
+                            clip: true;
+
+                            HorizontalLayout {
+                                padding-left: Theme.space-md;
+                                padding-right: Theme.space-xs;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                spacing: Theme.space-sm;
+                                alignment: center;
+
+                                Text {
+                                    width: 112px;
+                                    text: root.trial-paused ? "in pausa" : root.trial-text;
+                                    color: root.trial-paused ? Theme.text-muted : Theme.warning;
+                                    font-size: Theme.font-sm;
+                                    font-weight: Theme.weight-semibold;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                ActionButton {
+                                    text: "Tieni";
+                                    variant: "primary";
+                                    compact: true;
+                                    clicked => { root.keep(); }
+                                }
+                                ActionButton {
+                                    text: "Annulla";
+                                    compact: true;
+                                    clicked => { root.revert(); }
+                                }
+                            }
+                        }
+                    }
+
+                }
+
+                Rectangle {
+                    x: 0px;
+                    y: parent.height - Theme.hairline;
+                    width: parent.width;
+                    height: Theme.hairline;
+                    background: Theme.border;
+                }
+
+                // Full-width countdown line under the title bar.
+                if root.trial-visible : Rectangle {
+                    x: 0px;
+                    y: parent.height - 3px;
+                    width: parent.width;
+                    height: 3px;
+                    background: Theme.border-strong;
+
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width * Math.clamp(root.trial-fraction, 0.0, 1.0);
+                        height: parent.height;
+                        background: root.trial-paused ? Theme.text-faint : Theme.warning;
+                    }
+                }
+            }
+
+            // ------------------------------------------------------ Error banner
+            if root.error != "" : Rectangle {
+                height: Theme.banner-height;
+                background: Theme.danger-soft;
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: Theme.selection-bar-width;
+                    height: parent.height;
+                    background: Theme.danger;
+                }
+
+                HorizontalLayout {
+                    padding-left: Theme.space-xl;
+                    padding-right: Theme.space-xl;
+                    spacing: Theme.space-lg;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.error;
+                        color: Theme.danger;
+                        font-size: Theme.font-sm;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        overflow: elide;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        ActionButton {
+                            text: "Riprova";
+                            clicked => { root.retry(); }
+                        }
+                    }
+                }
+            }
+
+            // -------------------------------------------------------------- Body
+            HorizontalLayout {
+                vertical-stretch: 1;
+
+                // ---------------------------------------------------- Sidebar
+                Rectangle {
+                    width: root.narrow ? Theme.sidebar-width-narrow : Theme.sidebar-width;
+                    background: Theme.panel;
+
+                    VerticalLayout {
+                        padding-left: Theme.space-md;
+                        padding-right: Theme.space-md;
+                        padding-top: Theme.space-lg;
+                        padding-bottom: Theme.space-sm;
+                        spacing: Theme.space-md;
+
+                        HorizontalLayout {
+                            padding-left: Theme.space-xs;
+                            padding-right: Theme.space-xs;
+                            spacing: Theme.space-sm;
+
+                            SectionTitle {
+                                text: "Finestre";
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "\{root.windows.length}";
+                                color: Theme.text-faint;
+                                font-size: Theme.font-sm;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle {
+                            height: Theme.control-height;
+                            border-radius: Theme.radius-md;
+                            background: Theme.surface;
+                            border-width: Theme.hairline;
+                            border-color: search-field.has-focus ? Theme.accent : Theme.border;
+                            clip: true;
+
+                            search-field := TextInput {
+                                x: Theme.space-md;
+                                y: 0px;
+                                width: parent.width - Theme.space-md - Theme.space-2xl;
+                                height: parent.height;
+                                text <=> root.search;
+                                color: Theme.text;
+                                font-size: Theme.font-sm;
+                                single-line: true;
+                                vertical-alignment: center;
+                                selection-background-color: Theme.accent-soft;
+                                selection-foreground-color: Theme.text;
+                                accessible-placeholder-text: "Cerca classe o titolo";
+                                edited => { root.search-changed(); }
+                            }
+
+                            if root.search == "" : Text {
+                                x: Theme.space-md;
+                                y: 0px;
+                                width: parent.width - Theme.space-md * 2;
+                                height: parent.height;
+                                text: "Cerca classe o titolo";
+                                color: Theme.text-faint;
+                                font-size: Theme.font-sm;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            if root.search != "" : Rectangle {
+                                x: parent.width - Theme.space-2xl;
+                                y: 0px;
+                                width: Theme.space-2xl;
+                                height: parent.height;
+
+                                Text {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "×";
+                                    color: clear-touch.has-hover ? Theme.text : Theme.text-muted;
+                                    font-size: Theme.font-lg;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+
+                                clear-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.search = "";
+                                        root.search-changed();
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                height: parent.height;
+                                background: transparent;
+                                border-radius: Theme.radius-md;
+                                border-width: search-field.has-focus ? Theme.focus-width : 0px;
+                                border-color: Theme.focus;
+                            }
+                        }
+
+                        SystemRow {
+                            selected: root.system-selected;
+                            active: root.system-active;
+                            preset: root.system-preset;
+                            clicked => { root.select-system(); }
+                            toggled => { root.toggle-system(); }
+                        }
+
+                        Rectangle {
+                            height: Theme.hairline;
+                            background: Theme.border;
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+
+                            ListView {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                height: parent.height;
+
+                                for entry in root.windows : SidebarRow {
+                                    entry: entry;
+                                    compact: root.narrow;
+                                    clicked => { root.select-window(entry.address); }
+                                }
+                            }
+
+                            if root.windows.length == 0 : Text {
+                                x: Theme.space-md;
+                                y: Theme.space-lg;
+                                width: parent.width - Theme.space-md * 2;
+                                height: Theme.text-2-lines;
+                                text: root.search != ""
+                                    ? "Nessuna finestra corrisponde alla ricerca."
+                                    : "Nessuna finestra disponibile.";
+                                color: Theme.text-faint;
+                                font-size: Theme.font-sm;
+                                wrap: word-wrap;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        x: parent.width - Theme.hairline;
+                        y: 0px;
+                        width: Theme.hairline;
+                        height: parent.height;
+                        background: Theme.border;
+                    }
+                }
+
+                // ------------------------------------------------ Right pane
+                VerticalLayout {
+                    horizontal-stretch: 1;
+
+                    // Selected window (fixed): keep it shrink-wrapped so extra
+                    // height goes to the scrollable preset/filter content.
+                    if root.has-selection : VerticalLayout {
+                        vertical-stretch: 0;
+                        padding-left: Theme.space-xl;
+                        padding-right: Theme.space-xl;
+                        padding-top: Theme.space-xl;
+                        padding-bottom: Theme.space-md;
+                        spacing: Theme.space-xs;
+
+                        HorizontalLayout {
+                            spacing: Theme.space-sm;
+
+                            if root.selected-icon.width > 0 : VerticalLayout {
+                                width: 32px;
+                                height: 32px;
+                                alignment: center;
+
+                                Image {
+                                    width: 32px;
+                                    height: 32px;
+                                    source: root.selected-icon;
+                                    image-fit: contain;
+                                }
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.selected-title;
+                                color: Theme.text;
+                                font-size: Theme.font-xl;
+                                font-weight: Theme.weight-semibold;
+                                overflow: elide;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-sm;
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.selected-detail;
+                                color: Theme.text-muted;
+                                font-size: Theme.font-sm;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            if root.has-filter : VerticalLayout {
+                                alignment: center;
+
+                                ActionButton {
+                                    text: root.system-selected ? "Rimuovi sistema" : "Reset finestra";
+                                    compact: true;
+                                    accessible-label: root.system-selected
+                                        ? "Rimuovi l'effetto di sistema"
+                                        : "Rimuovi il filtro dalla finestra selezionata";
+                                    clicked => {
+                                        if (root.system-selected) {
+                                            root.remove-system();
+                                        } else {
+                                            root.reset-window();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Scrollable content
+                    ScrollView {
+                        vertical-stretch: 1;
+
+                        VerticalLayout {
+                            width: 100%;
+                            padding-left: Theme.space-xl;
+                            padding-right: Theme.space-xl;
+                            padding-top: Theme.space-md;
+                            padding-bottom: Theme.space-xl;
+                            spacing: Theme.space-xl;
+                            alignment: start;
+
+                            // Empty state: no window selected
+                            if !root.has-selection : VerticalLayout {
+                                spacing: Theme.space-sm;
+                                padding-top: Theme.space-md;
+
+                                Text {
+                                    text: "Nessuna finestra selezionata";
+                                    color: Theme.text;
+                                    font-size: Theme.font-xl;
+                                    font-weight: Theme.weight-semibold;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    height: Theme.text-2-lines;
+                                    text: "Scegli una finestra dalla lista.";
+                                    color: Theme.text-muted;
+                                    font-size: Theme.font-sm;
+                                    wrap: word-wrap;
+                                    overflow: elide;
+                                }
+                            }
+
+                            // Presets
+                            if root.has-selection : VerticalLayout {
+                                spacing: Theme.space-sm;
+
+                                SectionTitle {
+                                    text: "Preset";
+                                }
+
+                                grid := Rectangle {
+                                    property <int> cols: 4;
+                                    property <length> slot: (self.width - (self.cols - 1) * Theme.space-sm) / self.cols;
+                                    property <length> cell: self.slot * Theme.preset-tile-scale;
+                                    property <int> rows: Math.ceil(root.presets.length / self.cols);
+                                    property <length> tile-height: self.cell * 10 / 16
+                                        + Theme.preset-tile-label-height
+                                        + Theme.space-xs;
+
+                                    height: self.rows > 0
+                                        ? self.rows * self.tile-height + (self.rows - 1) * Theme.space-md
+                                        : 0px;
+
+                                    for preset[i] in root.presets : PresetTile {
+                                        x: Math.mod(i, grid.cols) * (grid.slot + Theme.space-sm)
+                                            + (grid.slot - grid.cell) / 2;
+                                        y: Math.floor(i / grid.cols) * (grid.tile-height + Theme.space-md);
+                                        width: grid.cell;
+                                        preset: preset;
+                                        applied: preset.applied;
+                                        clicked => { root.select-preset(preset.name); }
+                                    }
+                                }
+
+                                if root.presets.length == 0 : Rectangle {
+                                    height: Theme.filter-row-height;
+                                    border-radius: Theme.radius-md;
+                                    background: Theme.panel-raised;
+                                    border-width: Theme.hairline;
+                                    border-color: Theme.border;
+
+                                    Text {
+                                        x: Theme.space-md;
+                                        y: 0px;
+                                        width: parent.width - Theme.space-md * 2;
+                                        height: parent.height;
+                                        text: "Nessun preset disponibile: carica il plugin Hyprland.";
+                                        color: Theme.text-muted;
+                                        font-size: Theme.font-sm;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                if root.preset-description != "" : Text {
+                                    height: Theme.text-2-lines;
+                                    text: root.preset-description;
+                                    color: Theme.warning;
+                                    font-size: Theme.font-sm;
+                                    wrap: word-wrap;
+                                    overflow: elide;
+                                    vertical-alignment: top;
+                                }
+                            }
+
+                            // Custom preset
+                            if root.has-selection && root.custom-visible : CustomCard {
+                                applied: root.custom-applied;
+                                hint: root.custom-hint;
+                                brightness <=> root.brightness;
+                                contrast <=> root.contrast;
+                                saturation <=> root.saturation;
+                                temperature <=> root.temperature;
+                                edited => { root.custom-changed(); }
+                                reset => { root.reset-custom(); }
+                            }
+                        }
+                    }
+
+                }
+            }
+
+            // -------------------------------------------------------- Status bar
+            Rectangle {
+                height: Theme.statusbar-height;
+                background: Theme.panel;
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: Theme.hairline;
+                    background: Theme.border;
+                }
+
+                HorizontalLayout {
+                    padding-left: Theme.space-xl;
+                    padding-right: Theme.space-xl;
+                    spacing: Theme.space-lg;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.status;
+                        color: Theme.text-muted;
+                        font-size: Theme.font-sm;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        horizontal-stretch: 0;
+                        text: root.narrow
+                            ? "Digita per cercare · Esc cancella la ricerca"
+                            : "Digita per cercare · Esc cancella la ricerca · Ctrl+Enter applica · Ctrl+R aggiorna · ↑↓ finestre";
+                        color: Theme.text-faint;
+                        font-size: Theme.font-xs;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}

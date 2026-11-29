@@ -1,6 +1,6 @@
-# Dimmer Switch — Hyprland plugin (Milestone 4)
+# Lumen — Hyprland plugin (Milestone 4)
 
-Plugin C++ che applica i filtri di Dimmer Switch **alla singola finestra** tramite
+Plugin C++ che applica i filtri di Lumen **alla singola finestra** tramite
 il pipeline dei `IWindowTransformer` di Hyprland. Non usa overlay, non cambia
 risoluzione e non tocca lo shader globale `decoration:screen_shader`.
 
@@ -20,25 +20,25 @@ sudo install -d -o "$USER" -g "$USER" "/var/cache/hyprpm/$USER"
 # dalla root del repository
 git init plugins/hyprland
 git -C plugins/hyprland add .
-git -C plugins/hyprland commit -m "dimmer-hyprland"
+git -C plugins/hyprland commit -m "lumen-hyprland"
 hyprpm add "file://$PWD/plugins/hyprland"
-hyprpm enable dimmer-hyprland
+hyprpm enable lumen-hyprland
 hyprpm reload
 ```
 
 In alternativa, con header Hyprland già installati:
 
 ```bash
-cd plugins/hyprland/dimmer-hyprland
+cd plugins/hyprland/lumen-hyprland
 PKG_CONFIG_PATH=/path/to/hyprland-headers/share/pkgconfig make all
-hyprctl plugin load "$PWD/dimmer-hyprland.so"
+hyprctl plugin load "$PWD/lumen-hyprland.so"
 ```
 
 ## Install script
 
 ```bash
-# build + install in ~/.local/share/dimmer-switch/hyprland
-DIMMER_HYPRLAND_HEADERS=/path/to/headers scripts/install-hyprland-plugin.sh --install
+# build + install in ~/.local/share/lumen/hyprland
+LUMEN_HYPRLAND_HEADERS=/path/to/headers scripts/install-hyprland-plugin.sh --install
 
 # load/unload/status
 scripts/install-hyprland-plugin.sh --load
@@ -47,13 +47,13 @@ scripts/install-hyprland-plugin.sh --status
 scripts/install-hyprland-plugin.sh --uninstall
 ```
 
-`DIMMER_HYPRLAND_HEADERS` deve puntare al prefisso che contiene
+`LUMEN_HYPRLAND_HEADERS` deve puntare al prefisso che contiene
 `share/pkgconfig/hyprland.pc`; se `pkg-config --exists hyprland` funziona già,
 può essere omesso. Lo script non modifica la configurazione di Hyprland: per
 l’avvio automatico aggiungi manualmente:
 
 ```ini
-exec-once = sh -c 'hyprctl plugin load "$HOME/.local/share/dimmer-switch/hyprland/dimmer-hyprland.so"'
+exec-once = sh -c 'hyprctl plugin load "$HOME/.local/share/lumen/hyprland/lumen-hyprland.so"'
 ```
 
 ## Aggiungere o rimuovere un filtro
@@ -66,35 +66,59 @@ I filtri del plugin sono in un’unica registry in `src/filters.cpp`.
    GLSL che dichiara `vec3 result`;
 2. ricompila il plugin (`make all` o `hyprpm reload`).
 
-Non serve modificare la CLI Rust: `hyprctl dimmer presets` espone la lista e
-`dimmer-cli hyprland-presets` la legge dal plugin.
+Non serve modificare la CLI Rust: `hyprctl lumen presets` espone la lista e
+`lumen-cli hyprland-presets` la legge dal plugin.
 
 **Rimuovere un filtro:** elimina la sua voce da `FILTERS` e ricompila.
 
 ## Comandi
 
 ```text
-hyprctl dimmer set <selector> <preset> [trial_seconds]
-hyprctl dimmer confirm
-hyprctl dimmer clear [selector]
-hyprctl dimmer list
+hyprctl lumen set <selector> <preset> [trial_seconds] [b c s t]
+hyprctl lumen params <selector> <b> <c> <s> <t> [trial_seconds]
+hyprctl lumen confirm
+hyprctl lumen clear [selector]
+hyprctl lumen list
+hyprctl lumen system status
+hyprctl lumen system set <preset> [trial_seconds] [b c s t]
+hyprctl lumen system params <b> <c> <s> <t> [trial_seconds]
+hyprctl lumen system confirm
+hyprctl lumen system on [trial_seconds]
+hyprctl lumen system off
+hyprctl lumen system clear
+hyprctl lumen system toggle [trial_seconds]
 ```
 
 - `selector`: `active`, indirizzo Hyprland (`0x...`), `class` o `title`.
-- `preset`: la lista corrente si ottiene con `hyprctl dimmer presets` (oggi:
+- `preset`: la lista corrente si ottiene con `hyprctl lumen presets` (oggi:
   `neutral`, `night`, `ultradark`, `ereader`, `shadow`, `invert`, `crt`,
-  `onebit`, `comic`).
+  `comic`, `custom`).
 - `trial_seconds`: default `15`; `0` applica senza trial.
+- `b c s t`: solo per `custom`; sono luminosità (`0.30–1.50`), contrasto
+  (`0.50–1.80`), saturazione (`0.00–1.80`) e temperatura (`-1.00–1.00`,
+  freddo→caldo). I default sono neutri (`1 1 1 0`).
+- `params` aggiorna un filtro `custom` già attivo. Con `trial_seconds` il timer
+  riparte da quel valore; senza, il countdown continua e riparte solo se manca
+  meno di 2s, così un drag lungo non fa sparire il filtro.
 - Se il trial scade senza `confirm`, il timer interno disattiva il filtro e
   forza un danno full-window, quindi la finestra torna normale tutta insieme.
+- `list` usa campi separati da tab: `address, class, title, preset, params,
+  active`; i titoli che contengono `" | "` non spostano più i campi.
+- `system` applica il preset all’intero output tramite lo screen shader
+  finale del plugin. Le finestre con un filtro proprio vengono escluse dal
+  passaggio globale (maschera z-order), quindi gli effetti non si sommano.
+- `system` conserva preset e parametri su `off`; `clear` li elimina. Un trial
+  non confermato viene ripristinato dal timer del plugin anche se il pannello
+  muore. Il plugin salva e ripristina un eventuale
+  `decoration:screen_shader` dell’utente.
 
 La CLI Rust incapsula il flusso con trial/failsafe:
 
 ```bash
-dimmer-cli hyprland-windows
-dimmer-cli hyprland-filter active ereader --trial 15
-dimmer-cli confirm
-dimmer-cli hyprland-clear
+lumen-cli hyprland-windows
+lumen-cli hyprland-filter active ereader --trial 15
+lumen-cli confirm
+lumen-cli hyprland-clear
 ```
 
 ## Limiti noti

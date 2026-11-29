@@ -1,9 +1,0 @@
-[package]
-name = "dimmer-core"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-description = "Pure domain types, color/LUT math, unified dimming planner, and SOLID ports for Dimmer Switch."
-
-[lints]
-workspace = true

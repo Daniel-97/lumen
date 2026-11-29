@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/dimmer-core",
-    "crates/dimmer-gpu",
-    "crates/dimmer-wayland",
-    "crates/dimmer-linux",
-    "crates/dimmer-cli",
-    "crates/dimmer-panel",
+    "crates/lumen-core",
+    "crates/lumen-gpu",
+    "crates/lumen-wayland",
+    "crates/lumen-linux",
+    "crates/lumen-cli",
+    "crates/lumen-panel",
 ]
 
 [workspace.package]

@@ -1,0 +1,23 @@
+[package]
+name = "lumen-panel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Portable Slint panel for per-window Lumen filters."
+
+[dependencies]
+lumen-core = { path = "../lumen-core" }
+lumen-linux = { path = "../lumen-linux" }
+slint = { version = "1.19", default-features = false, features = [
+    "std",
+    "backend-winit",
+    "renderer-femtovg",
+    "accessibility",
+    "compat-1-2",
+] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[lints]
+workspace = true

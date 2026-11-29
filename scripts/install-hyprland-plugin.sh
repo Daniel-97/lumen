@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install/load the Hyprland Dimmer Switch plugin.
+# Install/load the Hyprland Lumen plugin.
 #
 # Usage:
 #   scripts/install-hyprland-plugin.sh [--install] [--build] [--load]
@@ -9,16 +9,16 @@
 #   scripts/install-hyprland-plugin.sh --status
 #
 # The plugin must be built against the headers of the running Hyprland.
-# Set DIMMER_HYPRLAND_HEADERS to the prefix containing share/pkgconfig/hyprland.pc
+# Set LUMEN_HYPRLAND_HEADERS to the prefix containing share/pkgconfig/hyprland.pc
 # (for example a hyprpm headersRoot or a local header install), or make sure
 # `pkg-config --exists hyprland` succeeds.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PLUGIN_DIR="$ROOT/plugins/hyprland/dimmer-hyprland"
-INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/dimmer-switch/hyprland"
-INSTALL_SO="$INSTALL_DIR/dimmer-hyprland.so"
+PLUGIN_DIR="$ROOT/plugins/hyprland/lumen-hyprland"
+INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/lumen/hyprland"
+INSTALL_SO="$INSTALL_DIR/lumen-hyprland.so"
 
 DO_BUILD=0
 DO_INSTALL=0
@@ -66,8 +66,8 @@ if (( DO_STATUS )); then
 fi
 
 pc_paths=()
-if [[ -n "${DIMMER_HYPRLAND_HEADERS:-}" ]]; then
-    pc_paths+=("$DIMMER_HYPRLAND_HEADERS/share/pkgconfig")
+if [[ -n "${LUMEN_HYPRLAND_HEADERS:-}" ]]; then
+    pc_paths+=("$LUMEN_HYPRLAND_HEADERS/share/pkgconfig")
 fi
 if [[ -n "${HYPRPM_HEADERS:-}" ]]; then
     pc_paths+=("$HYPRPM_HEADERS/share/pkgconfig")
@@ -85,7 +85,7 @@ build_plugin() {
     if [[ -n "$pkg_path" ]]; then
         if ! PKG_CONFIG_PATH="$pkg_path${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" pkg-config --exists hyprland; then
             echo "hyprland.pc not found in the selected header prefixes." >&2
-            echo "Set DIMMER_HYPRLAND_HEADERS or run hyprpm to install matching headers." >&2
+            echo "Set LUMEN_HYPRLAND_HEADERS or run hyprpm to install matching headers." >&2
             exit 1
         fi
         echo "Building plugin against the selected Hyprland headers..."
@@ -94,7 +94,7 @@ build_plugin() {
         if ! pkg-config --exists hyprland; then
             echo "hyprland.pc not found. Install matching Hyprland headers first." >&2
             echo "Examples:" >&2
-            echo "  DIMMER_HYPRLAND_HEADERS=/path/to/headers $0 --install" >&2
+            echo "  LUMEN_HYPRLAND_HEADERS=/path/to/headers $0 --install" >&2
             echo "  sudo install -d -o \"\$USER\" -g \"\$USER\" /var/cache/hyprpm/\$USER" >&2
             exit 1
         fi
@@ -105,11 +105,11 @@ build_plugin() {
 
 install_plugin() {
     mkdir -p "$INSTALL_DIR"
-    install -m 0755 "$PLUGIN_DIR/dimmer-hyprland.so" "$INSTALL_SO"
+    install -m 0755 "$PLUGIN_DIR/lumen-hyprland.so" "$INSTALL_SO"
     echo "Installed: $INSTALL_SO"
     echo
     echo "Autostart snippet (add to ~/.config/hypr/hyprland.conf or a conf.d file):"
-    echo "  exec-once = sh -c 'hyprctl plugin load \"\$HOME/.local/share/dimmer-switch/hyprland/dimmer-hyprland.so\"'"
+    echo "  exec-once = sh -c 'hyprctl plugin load \"\$HOME/.local/share/lumen/hyprland/lumen-hyprland.so\"'"
     echo
     echo "Or load it now with: $0 --load"
 }
@@ -123,6 +123,8 @@ load_plugin() {
 }
 
 unload_plugin() {
+    # Stop the screen-wide shader before unloading the code that owns it.
+    hyprctl lumen system off >/dev/null 2>&1 || true
     if [[ -f "$INSTALL_SO" ]]; then
         hyprctl plugin unload "$INSTALL_SO" || true
     fi

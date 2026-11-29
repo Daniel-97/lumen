@@ -1,0 +1,105 @@
+# Lumen — pannello Slint
+
+Pannello portabile (Slint) per gestire i filtri del plugin Hyprland, sia
+per-finestra sia globali su tutto il sistema.
+
+## Avvio
+
+```bash
+cargo run -p lumen-panel
+```
+
+Il pannello:
+
+- carica automaticamente il plugin installato in
+  `$XDG_DATA_HOME/lumen/hyprland/lumen-hyprland.so`
+  (oppure `$LUMEN_HYPRLAND_PLUGIN`);
+- elenca finestre e preset dal plugin;
+- risolve gli app id (`com.mitchell.ghostty`) nel nome leggibile dell’app
+  (`Ghostty`) e nella relativa icona, leggendo `.desktop` e temi icone XDG,
+  Flatpak e Snap;
+- mostra i preset come tessere con miniature segnaposto disegnate in Slint;
+- in cima alla sidebar offre il bersaglio **Tutto il sistema**, con badge del
+  preset e interruttore on/off nella stessa riga;
+- applica l’effetto globale a finestre, barre, layer shell, wallpaper e
+  pannello; le finestre con un filtro proprio mantengono il proprio effetto
+  (senza sommarlo al globale);
+- applica il preset non appena clicchi sulla tessera; nessun filtro viene
+  applicato prima del clic;
+- evidenzia con un bordo verde il preset attivo sulla finestra selezionata,
+  anche tornando sulla stessa finestra in un secondo momento;
+- accanto al titolo globale **Lumen** mostra **Reset**, che rimuove in
+  un clic tutti i filtri applicati (compare solo quando ce n’è almeno uno);
+- sotto il titolo della finestra selezionata mostra **Reset finestra**, che
+  rimuove solo il filtro di quella finestra (compare solo se è attivo); con il
+  sistema selezionato diventa **Rimuovi sistema**;
+- badge grigio **sistema** sulle finestre che non hanno un filtro proprio;
+- usa un trial fisso di 6s, con countdown nella barra del titolo, **Tieni** /
+  **Annulla** e ripristino automatico alla scadenza;
+- mostra sempre la card **Personalizzato** con due barre spesse per **Luce** e
+  **Calore** e la sezione richiudibile **Avanzate** con contrasto e
+  saturazione: il primo movimento avvia un trial, i successivi aggiornano il
+  filtro in tempo reale e il countdown riparte 1,5 s dopo l’ultima modifica,
+  non a ogni singolo movimento. Personalizzato non è più una tessera preset.
+
+## UI dichiarativa
+
+Il layer UI è in Slint, non più in egui:
+
+```text
+crates/lumen-panel/ui/theme.slint   # token di design
+crates/lumen-panel/ui/app.slint     # layout e componenti
+```
+
+Per il restyling e l’hand-off a un modello di design vedi `docs/ui-design.md`.
+La logica (backend, trial, filtri) resta in Rust e non va modificata per un
+cambio puramente visivo.
+
+## Scorciatoia Hyprland
+
+```ini
+bind = SUPER, B, exec, /percorso/al/repo/target/release/lumen-panel
+```
+
+Tasto di emergenza indipendente dalla UI (nessun trial, consenso esplicito):
+
+```ini
+bind = SUPER SHIFT, L, exec, /percorso/al/repo/target/release/lumen-panel --system-toggle
+bind = SUPER SHIFT, O, exec, /percorso/al/repo/target/release/lumen-panel --system-off
+```
+
+`--system-toggle` spegne il globale se è attivo, altrimenti riapplica l’ultima
+configurazione salvata; `--system-off` lo spegne. Entrambi agiscono anche se
+il pannello è già aperto, senza aprire una seconda finestra.
+
+In alternativa, compila con `cargo build --release -p lumen-panel` e usa il
+percorso del binario.
+
+Una seconda invocazione non apre una nuova finestra: invia un comando
+all’istanza già attiva (socket `$XDG_RUNTIME_DIR/lumen-panel.sock`). Su
+Wayland il focus della finestra esistente dipende dal compositor; nella
+maggior parte dei casi viene rialzata, ma non è garantito come in un toolkit
+nativo.
+
+## Tastiera
+
+- `Ctrl+Enter`: applica il preset selezionato
+- digita un carattere qualsiasi: la ricerca finestre prende il focus e parte
+  subito, senza cliccare la barra
+- `Ctrl+F`: focus sulla ricerca
+- `Ctrl+R`: aggiorna finestre/filtri
+- `Esc`: cancella la ricerca (non chiude più il pannello)
+- frecce su/giù: cambia finestra nella lista
+
+## Note
+
+- La UI è una finestra normale, non un layer-shell: è il punto di partenza
+  portabile del modello C.
+- Il pannello usa un timer a 10 Hz solo durante countdown o modifica degli
+  slider; da fermo si aggiorna ogni 2 s.
+- L’effetto globale vive nel plugin: resta attivo chiudendo il pannello, copre
+  le finestre nuove e un trial non confermato viene ripristinato dal plugin
+  anche se il pannello termina.
+- Con `invert` il pannello stesso viene invertito, come tutto il resto dello
+  schermo; i contrasti restano leggibili.
+- Vedi `docs/ux-ui.md` per flussi e stati, `docs/ui-design.md` per il design.

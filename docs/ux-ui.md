@@ -1,4 +1,4 @@
-# Dimmer Switch — Studio UX/UI (modello C portabile)
+# Lumen — Studio UX/UI (modello C portabile)
 
 ## Obiettivo
 
@@ -20,12 +20,17 @@ dell’app originale.
 
 ## Flusso principale
 
-1. L’utente preme la scorciatoia (o lancia `dimmer-panel`).
+1. L’utente preme la scorciatoia (o lancia `lumen-panel`).
 2. Il pannello mostra la finestra attiva e la lista finestre.
-3. L’utente sceglie un preset.
-4. “Applica” avvia un trial di 15s con countdown.
-5. “Tieni” conferma; “Annulla” o scadenza rimuovono il filtro.
-6. I filtri attivi restano elencati con preset e finestra.
+3. L’utente clicca una tessera preset.
+4. Il filtro parte subito con un trial fisso di 6s e countdown.
+5. “Tieni” conferma; “Annulla” o scadenza ripristinano lo stato precedente.
+6. La riga **Tutto il sistema** permette lo stesso flusso sull’intero output;
+   il suo interruttore accende/spegne il globale e le finestre senza filtro
+   proprio lo seguono.
+7. I filtri restano indicati dal badge nella lista finestre e dal bordo
+   verde del preset; **Reset** nella barra del titolo rimuove finestre e
+   sistema.
 
 ## Stati
 
@@ -34,50 +39,69 @@ dell’app originale.
 | Plugin assente | Banner errore + “Riprova” / istruzioni |
 | Nessuna finestra | Messaggio “Seleziona una finestra” |
 | Nessun filtro | “Nessun filtro attivo” |
-| Trial | Countdown + “Tieni” / “Annulla” |
+| Trial | Countdown nella barra del titolo + “Tieni” / “Annulla” |
 | Attivo | Badge preset accanto alla finestra |
 | Errore backend | Banner con dettaglio e retry |
 
 ## MVP attuale
 
-- Pannello egui/eframe, finestra normale.
+- Pannello Slint, finestra normale, UI dichiarativa in `ui/app.slint`.
 - Lista finestre con ricerca, finestra attiva evidenziata.
-- Preset dinamici dal plugin + descrizione del preset selezionato.
-- Trial 15s configurabile 3–60s, Keep/Revert con barra di avanzamento.
-- Filtri attivi con rimozione singola o totale.
-- Auto-load del plugin installato (`$XDG_DATA_HOME/dimmer-switch/hyprland/…`).
-- Singola istanza: una seconda apertura porta in primo piano il pannello
-  esistente.
-- Tastiera: `Ctrl+Enter`, `Ctrl+F`, `Ctrl+R`, `Esc`.
+- Preset dinamici dal plugin, senza descrizione testuale sotto la griglia.
+- Card **Personalizzato** sempre visibile con barre spesse **Luce** e
+  **Calore**; contrasto e saturazione stanno nella sezione richiudibile
+  **Avanzate**, chiusa di default. Non è una tessera preset. Countdown che
+  riparte 1,5 s dopo l’ultima modifica.
+- Trial fisso 6s, Keep/Revert con barra di avanzamento.
+- Bersaglio **Tutto il sistema** con effetto globale nativo (screen shader
+  del plugin), precedenza ai filtri per-finestra, TTL lato plugin e stato
+  persistente alla chiusura del pannello.
+- Badge grigio **sistema** per le finestre senza filtro proprio; badge verde
+  per i filtri propri.
+- **Reset** accanto al titolo globale **Lumen** rimuove tutti i filtri
+  attivi, incluso il sistema, in un clic; **Reset finestra/Rimuovi sistema**
+  sotto il titolo rimuove solo il bersaglio selezionato. Lo stato resta
+  visibile nei badge della lista finestre.
+- Auto-load del plugin installato (`$XDG_DATA_HOME/lumen/hyprland/…`).
+- Singola istanza: una seconda apertura chiede all’istanza esistente di
+  mostrarsi (il focus effettivo dipende dal compositor).
+- Tastiera: digita un carattere per cercare subito, `Ctrl+Enter`, `Ctrl+F`,
+  `Ctrl+R`; `Esc` cancella la ricerca.
 
 ## Fuori dall’MVP
 
 - Dot nella decorazione Hyprland (hover → manopola).
-- Slider custom (luminosità/temperatura/saturazione/contrasto) oltre ai preset.
+- Esclusione di una singola finestra dal globale.
 - Persistenza per classe/app tra sessioni.
 - Modalità globale con default e override.
-- Single-instance e focus della finestra esistente.
+- Focus garantito della finestra esistente su ogni compositor.
 - Adapter KWin/GNOME e fallback M3.
 - Accessibilità avanzata/GTK4.
 
 ## Architettura UI
 
-- `dimmer-panel`: UI egui, normal window.
+- `lumen-panel`: UI Slint dichiarativa, normal window.
 - `FilterBackend` trait: operazioni indipendenti dal compositor.
-- `HyprlandBackend`: oggi usa `hyprctl` + plugin Dimmer.
+- `HyprlandBackend`: oggi usa `hyprctl` + plugin Lumen.
 - In futuro: backend KWin/GNOME e, se serve, daemon IPC/D-Bus condiviso.
 
 ## Scorciatoia consigliata
 
 ```ini
-bind = SUPER, D, exec, /percorso/dimmer-panel
+bind = SUPER, B, exec, /percorso/lumen-panel
 ```
 
-Il pannello non applica nulla finché non si preme “Applica”.
+Il pannello applica il filtro quando si clicca una tessera preset.
+
+## Design dichiarativo
+
+Il restyling si fa in `crates/lumen-panel/ui/theme.slint` (token) e
+`crates/lumen-panel/ui/app.slint` (layout). Vedi `docs/ui-design.md` per il
+formato di hand-off a un modello di design.
 
 ## Questioni aperte
 
 - Persistenza: sessione, per classe o per indirizzo?
 - Comportamento globale: default, override o modalità separata?
 - Dot: bordo, titolo o badge hover?
-- Pannello definitivo: egui o migrazione a GTK4 per accessibilità?
+- Pannello definitivo: Slint basta, o serve GTK4 per l’accessibilità nativa?
