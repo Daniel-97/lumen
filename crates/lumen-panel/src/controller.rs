@@ -599,10 +599,10 @@ impl PanelState {
             .as_ref()
             .is_some_and(|pending| pending.target == TrialTarget::System)
         {
-            // The plugin owns the authoritative trial deadline; refresh it
-            // before checking our local countdown so external applies/keeps
-            // do not make the panel revert a trial it does not own.
+            // Only the plugin expires system trials. Repaint the full UI when
+            // a rollback or an external action removes the pending trial.
             self.refresh_system();
+            refresh |= self.pending.is_none();
         }
         if self.pending.is_some() {
             let was_pending = self.pending.is_some();
@@ -773,6 +773,7 @@ impl PanelState {
             self.pending = None;
             self.params_dirty = false;
             self.trial_restart_pending = false;
+            self.status = "Trial di sistema terminato.".to_owned();
         }
 
         changed
@@ -873,31 +874,20 @@ impl PanelState {
         let Some(pending) = self.pending.as_ref() else {
             return;
         };
+        let TrialTarget::Window(address) = &pending.target else {
+            return;
+        };
         if Instant::now() < pending.deadline {
             return;
         }
 
-        let target = pending.target.clone();
+        let result = self.backend.clear(Some(address));
         self.pending = None;
-        match target {
-            TrialTarget::System => {
-                match self.backend.revert_system() {
-                    Ok(()) => {
-                        self.status =
-                            "Trial di sistema scaduto: stato precedente ripristinato.".to_owned();
-                    }
-                    Err(err) => self.set_error("Ripristino trial di sistema", err),
-                }
-                self.refresh_system();
-            }
-            TrialTarget::Window(address) => {
-                match self.backend.clear(Some(&address)) {
-                    Ok(()) => self.status = "Trial scaduto: filtro rimosso.".to_owned(),
-                    Err(err) => self.set_error("Rimozione trial", err),
-                }
-                self.refresh_filters();
-            }
+        match result {
+            Ok(()) => self.status = "Trial scaduto: filtro rimosso.".to_owned(),
+            Err(err) => self.set_error("Rimozione trial", err),
         }
+        self.refresh_filters();
     }
 
     fn maybe_restart_custom_trial(&mut self) {
@@ -921,8 +911,12 @@ impl PanelState {
         if self.system_selected {
             let active_custom = self.system.active && self.system.preset == CUSTOM_PRESET;
             let result = if active_custom {
-                self.backend
-                    .update_system(self.custom_params, if restart_trial { TRIAL_SECONDS } else { 0 })
+                let trial_seconds = if restart_trial || !self.system.trial_pending() {
+                    TRIAL_SECONDS
+                } else {
+                    0
+                };
+                self.backend.update_system(self.custom_params, trial_seconds)
             } else {
                 self.backend
                     .apply_system(CUSTOM_PRESET, self.custom_params, TRIAL_SECONDS)

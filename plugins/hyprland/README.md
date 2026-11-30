@@ -83,6 +83,7 @@ hyprctl lumen system status
 hyprctl lumen system set <preset> [trial_seconds] [b c s t]
 hyprctl lumen system params <b> <c> <s> <t> [trial_seconds]
 hyprctl lumen system confirm
+hyprctl lumen system revert
 hyprctl lumen system on [trial_seconds]
 hyprctl lumen system off
 hyprctl lumen system clear
@@ -109,7 +110,9 @@ hyprctl lumen system toggle [trial_seconds]
   passaggio globale (maschera z-order), quindi gli effetti non si sommano.
 - `system` conserva preset e parametri su `off`; `clear` li elimina. Un trial
   non confermato viene ripristinato dal timer del plugin anche se il pannello
-  muore. Il plugin salva e ripristina un eventuale
+  muore. `system params` senza durata mantiene la scadenza del trial in corso
+  oppure ne avvia uno di 15 s se non ce n'è uno; `system revert` ha effetto
+  solo durante un trial. Il plugin salva e ripristina un eventuale
   `decoration:screen_shader` dell’utente.
 
 La CLI Rust incapsula il flusso con trial/failsafe:

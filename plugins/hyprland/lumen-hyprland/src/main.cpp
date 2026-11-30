@@ -87,6 +87,15 @@ std::string toLower(std::string value) {
     return value;
 }
 
+// Drop the event loop's reference before the plugin's callback code can unload.
+// Call only outside the timer callback; the loop owns a snapshot while firing.
+void unregisterTimer(SP<CEventLoopTimer>& timer) {
+    if (!timer)
+        return;
+    g_pEventLoopManager->removeTimer(timer);
+    timer.reset();
+}
+
 class CLumenTransformer : public Render::IWindowTransformer {
   public:
     CLumenTransformer(PHLWINDOWREF window, std::string preset, int trialSeconds, SFilterParams params) :
@@ -95,10 +104,7 @@ class CLumenTransformer : public Render::IWindowTransformer {
     }
 
     ~CLumenTransformer() override {
-        if (m_expiryTimer) {
-            m_expiryTimer->updateTimeout(std::nullopt);
-            m_expiryTimer.reset();
-        }
+        unregisterTimer(m_expiryTimer);
         if (m_shader) {
             Render::GL::g_pHyprOpenGL->makeEGLCurrent();
             m_shader->destroy();
@@ -199,10 +205,7 @@ class CLumenTransformer : public Render::IWindowTransformer {
 
     void confirm() {
         m_confirmed = true;
-        if (m_expiryTimer) {
-            m_expiryTimer->updateTimeout(std::nullopt);
-            m_expiryTimer.reset();
-        }
+        unregisterTimer(m_expiryTimer);
     }
 
     void disable() {
@@ -235,10 +238,7 @@ class CLumenTransformer : public Render::IWindowTransformer {
 
   private:
     void startTrial(int trialSeconds) {
-        if (m_expiryTimer) {
-            m_expiryTimer->updateTimeout(std::nullopt);
-            m_expiryTimer.reset();
-        }
+        unregisterTimer(m_expiryTimer);
 
         const int seconds = std::clamp(trialSeconds, 0, MAX_TRIAL_SECONDS);
         if (m_confirmed || seconds <= 0)
@@ -247,13 +247,12 @@ class CLumenTransformer : public Render::IWindowTransformer {
         m_trialSeconds = seconds;
         m_expiryTimer  = Hyprutils::Memory::makeShared<CEventLoopTimer>(
             std::chrono::milliseconds(static_cast<int64_t>(seconds) * 1000),
-            [this](SP<CEventLoopTimer> timer, void*) {
+            [this](SP<CEventLoopTimer>, void*) {
                 if (!m_confirmed) {
                     m_active = false;
                     if (const auto WINDOW = m_window.lock())
                         g_pHyprRenderer->damageWindow(WINDOW, true);
                 }
-                timer->updateTimeout(std::nullopt);
             },
             nullptr);
         g_pEventLoopManager->addTimer(m_expiryTimer);
@@ -293,13 +292,9 @@ class CLumenTransformer : public Render::IWindowTransformer {
     GLint               m_temperatureLocation = -1;
 };
 
-struct SLumenState {
-    PHLWINDOWREF        window;
-    CLumenTransformer* transformer = nullptr;
-    std::string         preset;
-};
-
-std::vector<SLumenState> g_states;
+// Hyprland can remove inactive transformers before the next IPC request.
+// Keep only weak references to their windows and look up the live transformer.
+std::vector<PHLWINDOWREF> g_filteredWindows;
 
 PHLWINDOW findWindow(const std::string& selector) {
     if (selector == "active")
@@ -330,29 +325,29 @@ PHLWINDOW findWindow(const std::string& selector) {
 }
 
 void clearStates() {
-    for (auto& state : g_states) {
-        if (state.transformer)
-            state.transformer->disable();
-        if (const auto WINDOW = state.window.lock()) {
-            WINDOW->effects().transformers()->removeInactive();
-            g_pHyprRenderer->damageWindow(WINDOW, true);
+    for (const auto& window : g_filteredWindows) {
+        if (const auto WINDOW = window.lock()) {
+            const auto& transformers = WINDOW->effects().transformers();
+            if (auto* transformer = transformers->get<CLumenTransformer>()) {
+                transformer->disable();
+                transformers->removeInactive();
+                g_pHyprRenderer->damageWindow(WINDOW, true);
+            }
         }
     }
-    g_states.clear();
+    g_filteredWindows.clear();
 }
 
 void removeStateForWindow(PHLWINDOW window) {
-    std::erase_if(g_states, [&](SLumenState& state) {
-        const auto TARGET = state.window.lock();
-        if (!TARGET)
-            return true;
-        if (TARGET != window)
-            return false;
-        if (state.transformer)
-            state.transformer->disable();
-        TARGET->effects().transformers()->removeInactive();
-        g_pHyprRenderer->damageWindow(TARGET, true);
-        return true;
+    const auto& transformers = window->effects().transformers();
+    if (auto* transformer = transformers->get<CLumenTransformer>()) {
+        transformer->disable();
+        transformers->removeInactive();
+        g_pHyprRenderer->damageWindow(window, true);
+    }
+    std::erase_if(g_filteredWindows, [&](const PHLWINDOWREF& entry) {
+        const auto TARGET = entry.lock();
+        return !TARGET || TARGET == window || !TARGET->effects().transformers()->get<CLumenTransformer>();
     });
 }
 
@@ -401,7 +396,6 @@ struct SSystemState {
     std::string                     preset;
     SFilterParams                   params;
     std::optional<SSystemSnapshot>  previous;
-    int                             trialSeconds = 0;
     SP<CEventLoopTimer>             timer;
     SP<CShader>                     shader;
     std::string                     shaderPreset;
@@ -429,37 +423,21 @@ void systemDamageAll() {
     }
 }
 
-void systemCancelTimer() {
-    if (g_system.timer) {
-        g_system.timer->updateTimeout(std::nullopt);
-        g_system.timer.reset();
-    }
-}
-
 bool windowHasOwnFilter(PHLWINDOW window) {
-    for (const auto& state : g_states) {
-        if (state.window.lock() == window && state.transformer && state.transformer->active())
-            return true;
-    }
-    return false;
+    const auto* transformer = window->effects().transformers()->get<CLumenTransformer>();
+    return transformer && transformer->active();
 }
 
-void systemRestorePrevious(bool cancelTimer = true) {
-    if (cancelTimer)
-        systemCancelTimer();
-    else if (g_system.timer)
-        g_system.timer->updateTimeout(std::nullopt);
-    if (g_system.previous) {
-        const auto PREVIOUS = *g_system.previous;
-        g_system.previous.reset();
-        g_system.active    = PREVIOUS.active;
-        g_system.confirmed = PREVIOUS.confirmed;
-        g_system.preset    = PREVIOUS.preset;
-        g_system.params    = PREVIOUS.params;
-    } else {
-        g_system.active    = false;
-        g_system.confirmed = true;
-    }
+void systemRestorePrevious() {
+    if (!g_system.previous)
+        return;
+
+    auto previous = std::move(*g_system.previous);
+    g_system.previous.reset();
+    g_system.active    = previous.active;
+    g_system.confirmed = previous.confirmed;
+    g_system.preset    = std::move(previous.preset);
+    g_system.params    = previous.params;
 
     g_system.shaderPreset.clear();
     g_system.restoreScreenShader = !g_system.active;
@@ -467,25 +445,12 @@ void systemRestorePrevious(bool cancelTimer = true) {
 }
 
 void systemStartTrial(int trialSeconds) {
-    systemCancelTimer();
-    if (g_system.confirmed)
-        return;
-
-    const int SECONDS = std::clamp(trialSeconds, 0, MAX_TRIAL_SECONDS);
-    if (SECONDS <= 0)
-        return;
-
-    g_system.trialSeconds = SECONDS;
+    unregisterTimer(g_system.timer);
+    const int SECONDS = std::clamp(trialSeconds, 1, MAX_TRIAL_SECONDS);
     g_system.timer        = Hyprutils::Memory::makeShared<CEventLoopTimer>(
         std::chrono::milliseconds(static_cast<int64_t>(SECONDS) * 1000),
-        [](SP<CEventLoopTimer> timer, void*) {
-            if (!g_system.active || g_system.confirmed) {
-                timer->updateTimeout(std::nullopt);
-                return;
-            }
-            systemRestorePrevious(false);
-            timer->updateTimeout(std::nullopt);
-        },
+        // Hyprland disarms the timer before invoking the callback.
+        [](SP<CEventLoopTimer>, void*) { systemRestorePrevious(); },
         nullptr);
     g_pEventLoopManager->addTimer(g_system.timer);
 }
@@ -496,13 +461,12 @@ void systemApply(const std::string& preset, const SFilterParams& params, int tri
 
     // Keep the pre-trial state until the trial is confirmed or expires, also
     // when the panel applies a different preset during the same trial.
-    if (!g_system.active || g_system.confirmed) {
+    if (!confirmNow && !g_system.previous)
         g_system.previous = SSystemSnapshot{g_system.active, g_system.confirmed, g_system.preset, g_system.params};
-        if (!g_system.active) {
-            static auto PSCREEN = CConfigValue<std::string>("decoration:screen_shader");
-            g_system.savedScreenShaderPath = *PSCREEN;
-            g_system.hasSavedScreenShader  = true;
-        }
+    if (!g_system.active) {
+        static auto PSCREEN = CConfigValue<std::string>("decoration:screen_shader");
+        g_system.savedScreenShaderPath = *PSCREEN;
+        g_system.hasSavedScreenShader  = true;
     }
 
     if (g_system.preset != preset)
@@ -513,9 +477,12 @@ void systemApply(const std::string& preset, const SFilterParams& params, int tri
     g_system.preset               = preset;
     g_system.params               = params;
     g_system.restoreScreenShader  = false;
-    systemCancelTimer();
-    if (!confirmNow)
+    if (confirmNow) {
+        g_system.previous.reset();
+        unregisterTimer(g_system.timer);
+    } else {
         systemStartTrial(trialSeconds);
+    }
     systemDamageAll();
 }
 
@@ -524,7 +491,7 @@ void systemConfirm() {
         return;
     g_system.confirmed = true;
     g_system.previous.reset();
-    systemCancelTimer();
+    unregisterTimer(g_system.timer);
 }
 
 void systemOff() {
@@ -535,7 +502,7 @@ void systemOff() {
     g_system.previous.reset();
     g_system.shaderPreset.clear();
     g_system.restoreScreenShader = true;
-    systemCancelTimer();
+    unregisterTimer(g_system.timer);
     systemDamageAll();
 }
 
@@ -547,14 +514,14 @@ void systemClear() {
     g_system.previous.reset();
     g_system.shaderPreset.clear();
     g_system.restoreScreenShader = true;
-    systemCancelTimer();
+    unregisterTimer(g_system.timer);
     systemDamageAll();
 }
 
 std::string systemStatusLine() {
     int64_t remainingMs = 0;
-    if (g_system.active && !g_system.confirmed && g_system.timer)
-        remainingMs = std::max<int64_t>(0, static_cast<int64_t>(g_system.timer->leftUs() / 1000.F));
+    if (g_system.timer && g_system.timer->armed())
+        remainingMs = std::max<int64_t>(1, static_cast<int64_t>(g_system.timer->leftUs() / 1000.F));
     const auto PARAMS = g_system.preset == "custom" ? formatFilterParams(g_system.params) : std::string{};
     return std::format("lumen-system\t{}\t{}\t{}\t{}\t{}\n", g_system.active ? 1 : 0, g_system.confirmed ? 1 : 0, g_system.preset, PARAMS, remainingMs);
 }
@@ -698,9 +665,15 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
 
     if (ACTION == "system") {
         if (tokens.size() < 3)
-            return IPC::Socket1::SResponse("lumen: system usage: status | set <preset> [trial] [b c s t] | params <b> <c> <s> <t> [trial] | confirm | on [trial] | off | clear | toggle [trial]\n");
+            return IPC::Socket1::SResponse("lumen: system usage: status | set <preset> [trial] [b c s t] | params <b> <c> <s> <t> [trial] | confirm | revert | on [trial] | off | clear | toggle [trial]\n");
 
         const auto& SUB = tokens[2];
+
+        // IPC can run before the timer callback even after its deadline.
+        if (g_system.timer && g_system.timer->passed()) {
+            unregisterTimer(g_system.timer);
+            systemRestorePrevious();
+        }
 
         if (SUB == "status")
             return IPC::Socket1::SResponse(systemStatusLine());
@@ -713,6 +686,8 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
         }
 
         if (SUB == "confirm") {
+            if (!g_system.previous)
+                return IPC::Socket1::SResponse("lumen: no pending system trial\n");
             systemConfirm();
             return IPC::Socket1::SResponse("lumen: system confirmed\n");
         }
@@ -723,6 +698,7 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
         }
 
         if (SUB == "revert") {
+            unregisterTimer(g_system.timer);
             systemRestorePrevious();
             return IPC::Socket1::SResponse("lumen: system reverted\n");
         }
@@ -765,17 +741,13 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
                     return IPC::Socket1::SResponse("lumen: invalid trial seconds\n");
                 }
             }
-            if (!g_system.active) {
+            if (!g_system.previous || trialSeconds > 0) {
                 systemApply("custom", params, trialSeconds <= 0 ? DEFAULT_TRIAL_SECONDS : trialSeconds, false);
             } else {
-                if (g_system.confirmed)
-                    g_system.previous = SSystemSnapshot{g_system.active, g_system.confirmed, g_system.preset, g_system.params};
-                g_system.preset    = "custom";
-                g_system.params    = params;
-                g_system.confirmed = false;
-                g_system.shaderPreset.clear();
-                if (trialSeconds > 0)
-                    systemStartTrial(trialSeconds);
+                if (g_system.preset != "custom")
+                    g_system.shaderPreset.clear();
+                g_system.preset = "custom";
+                g_system.params = params;
                 systemDamageAll();
             }
             return IPC::Socket1::SResponse("lumen: system params updated\n");
@@ -821,9 +793,11 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
     }
 
     if (ACTION == "confirm") {
-        for (auto& state : g_states) {
-            if (state.transformer)
-                state.transformer->confirm();
+        for (const auto& window : g_filteredWindows) {
+            if (const auto WINDOW = window.lock()) {
+                if (auto* transformer = WINDOW->effects().transformers()->get<CLumenTransformer>())
+                    transformer->confirm();
+            }
         }
         return IPC::Socket1::SResponse("lumen: confirmed\n");
     }
@@ -839,17 +813,19 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
 
     if (ACTION == "list") {
         std::string result;
-        for (auto it = g_states.begin(); it != g_states.end();) {
-            const auto WINDOW = it->window.lock();
-            if (!WINDOW || !it->transformer || !it->transformer->active()) {
+        for (auto it = g_filteredWindows.begin(); it != g_filteredWindows.end();) {
+            const auto WINDOW = it->lock();
+            const auto* transformer = WINDOW ? WINDOW->effects().transformers()->get<CLumenTransformer>() : nullptr;
+            if (!transformer || !transformer->active()) {
                 if (WINDOW)
                     WINDOW->effects().transformers()->removeInactive();
-                it = g_states.erase(it);
+                it = g_filteredWindows.erase(it);
                 continue;
             }
             const auto ADDRESS = std::format("0x{:x}", reinterpret_cast<uintptr_t>(WINDOW.get()));
-            const auto PARAMS  = it->preset == "custom" ? formatFilterParams(it->transformer->params()) : std::string{};
-            result += ADDRESS + "\t" + WINDOW->metadata().appID() + "\t" + WINDOW->metadata().title() + "\t" + it->preset + "\t" + PARAMS + "\tactive\n";
+            const auto& PRESET = transformer->preset();
+            const auto PARAMS  = PRESET == "custom" ? formatFilterParams(transformer->params()) : std::string{};
+            result += ADDRESS + "\t" + WINDOW->metadata().appID() + "\t" + WINDOW->metadata().title() + "\t" + PRESET + "\t" + PARAMS + "\tactive\n";
             ++it;
         }
         return IPC::Socket1::SResponse(result.empty() ? "lumen: no active filters\n" : result);
@@ -876,10 +852,8 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
         if (!WINDOW)
             return IPC::Socket1::SResponse("lumen: window not found\n");
 
-        for (auto& state : g_states) {
-            if (state.window.lock() != WINDOW || !state.transformer || !state.transformer->active())
-                continue;
-            state.transformer->updateParams(params, trialSeconds);
+        if (auto* transformer = WINDOW->effects().transformers()->get<CLumenTransformer>(); transformer && transformer->active()) {
+            transformer->updateParams(params, trialSeconds);
             return IPC::Socket1::SResponse("lumen: params updated\n");
         }
 
@@ -914,16 +888,16 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
     if (!WINDOW)
         return IPC::Socket1::SResponse("lumen: window not found\n");
 
-    if (g_states.size() >= MAX_STATES)
-        return IPC::Socket1::SResponse("lumen: too many active filters\n");
-
     removeStateForWindow(WINDOW);
+
+    if (g_filteredWindows.size() >= MAX_STATES)
+        return IPC::Socket1::SResponse("lumen: too many active filters\n");
 
     auto* transformer = WINDOW->effects().transformers()->emplace<CLumenTransformer>(WINDOW, PRESET, trialSeconds, params);
     if (!transformer)
         return IPC::Socket1::SResponse("lumen: failed to attach transformer\n");
 
-    g_states.emplace_back(SLumenState{.window = WINDOW, .transformer = transformer, .preset = PRESET});
+    g_filteredWindows.emplace_back(WINDOW);
     g_pHyprRenderer->damageWindow(WINDOW, true);
     return IPC::Socket1::SResponse("lumen: filter applied\n");
 }
@@ -961,7 +935,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     // Stop callbacks before tearing down state: a render stage must never run
     // against a partially unloaded plugin.
     g_systemRenderListener.reset();
-    systemCancelTimer();
+    unregisterTimer(g_system.timer);
     clearStates();
 
     if (g_system.shader) {
