@@ -18,6 +18,8 @@ struct SFilterParams {
     float contrast    = 1.0F;
     float saturation  = 1.0F;
     float temperature = 0.0F; // -1 = cool, 0 = neutral, +1 = warm
+
+    bool operator==(const SFilterParams&) const = default;
 };
 
 constexpr float MIN_BRIGHTNESS  = 0.30F;

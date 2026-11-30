@@ -221,6 +221,7 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     let selected = state.selected_window();
     let system_selected = state.system_selected();
     ui.set_system_selected(system_selected);
+    ui.set_system_enabled(state.system_enabled());
     ui.set_system_active(state.system_active());
     let system_label = if state.system_preset().is_empty() {
         ""
@@ -274,7 +275,7 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
 
     let selected_filter = selected.and_then(|window| state.filter_for(&window.address));
     let has_filter = if system_selected {
-        state.system_active()
+        !system_label.is_empty()
     } else {
         selected_filter.is_some()
     };
@@ -294,7 +295,7 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     };
     ui.set_preset_description(description.into());
 
-    ui.set_custom_applied(state.custom_active());
+    ui.set_custom_applied(state.custom_active() && (!system_selected || state.system_active()));
     let params = state.custom_params();
     ui.set_brightness(params.brightness);
     ui.set_contrast(params.contrast);

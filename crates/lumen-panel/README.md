@@ -20,7 +20,10 @@ Il pannello:
   Flatpak e Snap;
 - mostra i preset come tessere con miniature segnaposto disegnate in Slint;
 - in cima alla sidebar offre il bersaglio **Tutto il sistema**, con badge del
-  preset e interruttore on/off nella stessa riga;
+  preset e interruttore on/off nella stessa riga. L’interruttore riattiva
+  l’ultimo preset di sistema; se non ce n’è uno, apre il bersaglio per
+  sceglierlo. Un preset neutro può essere abilitato, ma non mostra i badge
+  «sistema» sulle finestre;
 - in **Tutto il sistema**, **Taratura Hyprland** mostra in sola lettura
   saturazione, contrasto e temperatura configurati in `vibrancy.frag`, oppure
   il nome di un altro shader configurato. Questi valori sono separati da
@@ -33,7 +36,7 @@ Il pannello:
 - evidenzia con un bordo verde il preset attivo sulla finestra selezionata,
   anche tornando sulla stessa finestra in un secondo momento;
 - accanto al titolo globale **Lumen** mostra **Reset**, che rimuove in
-  un clic tutti i filtri applicati (compare solo quando ce n’è almeno uno);
+  un clic tutti i filtri applicati e l’eventuale preset di sistema salvato;
 - sotto il titolo della finestra selezionata mostra **Reset finestra**, che
   rimuove solo il filtro di quella finestra (compare solo se è attivo); con il
   sistema selezionato diventa **Rimuovi sistema**;

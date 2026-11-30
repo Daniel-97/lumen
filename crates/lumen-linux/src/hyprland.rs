@@ -167,7 +167,7 @@ pub struct HyprlandFilterState {
 /// Global, system-wide filter state reported by the plugin.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HyprlandSystemState {
-    /// True while the global effect is applied (including a pending trial).
+    /// True while the global filter is enabled, even if its preset is neutral.
     pub active: bool,
     /// True once the trial has been confirmed.
     pub confirmed: bool,
@@ -180,6 +180,15 @@ pub struct HyprlandSystemState {
 }
 
 impl HyprlandSystemState {
+    /// True when Lumen applies a non-neutral effect over Hyprland's normal output.
+    pub fn has_effect(&self) -> bool {
+        self.active
+            && !self.preset.is_empty()
+            && self.preset != "neutral"
+            && (self.preset != "custom"
+                || self.params.is_some_and(|params| params != FilterParams::NEUTRAL))
+    }
+
     /// True while a trial is still pending.
     pub const fn trial_pending(&self) -> bool {
         self.active && !self.confirmed && self.remaining_ms > 0
@@ -1020,6 +1029,21 @@ mod tests {
         assert!(off.confirmed);
         assert_eq!(off.preset, "night");
         assert!(!off.trial_pending());
+    }
+
+    #[test]
+    fn system_effect_excludes_off_and_neutral_presets() -> Result<(), CoreError> {
+        for (status, expected) in [
+            ("lumen-system\t0\t1\tnight\t\t0", false),
+            ("lumen-system\t1\t1\tneutral\t\t0", false),
+            ("lumen-system\t1\t0\tcustom\t1 1 1 0\t6000", false),
+            ("lumen-system\t1\t0\tcustom\t1 1 1.001 0\t6000", true),
+            ("lumen-system\t1\t1\tnight\t\t0", true),
+        ] {
+            let system = parse_system_status(status)?;
+            assert_eq!(system.has_effect(), expected, "{status}");
+        }
+        Ok(())
     }
 
     #[test]

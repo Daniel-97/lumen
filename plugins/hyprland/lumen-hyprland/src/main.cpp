@@ -504,8 +504,10 @@ std::string systemStatusLine() {
     int64_t remainingMs = 0;
     if (g_system.timer && g_system.timer->armed())
         remainingMs = std::max<int64_t>(1, static_cast<int64_t>(g_system.timer->leftUs() / 1000.F));
-    const auto PARAMS = g_system.preset == "custom" ? formatFilterParams(g_system.params) : std::string{};
-    return std::format("lumen-system\t{}\t{}\t{}\t{}\t{}\n", g_system.active ? 1 : 0, g_system.confirmed ? 1 : 0, g_system.preset, PARAMS, remainingMs);
+    const auto& PARAMS = g_system.params;
+    const auto  SERIALIZED = g_system.preset == "custom" ? std::format("{} {} {} {}", PARAMS.brightness, PARAMS.contrast, PARAMS.saturation, PARAMS.temperature)
+                                                        : std::string{};
+    return std::format("lumen-system\t{}\t{}\t{}\t{}\t{}\n", g_system.active ? 1 : 0, g_system.confirmed ? 1 : 0, g_system.preset, SERIALIZED, remainingMs);
 }
 
 bool systemCompileShader() {
@@ -567,7 +569,7 @@ void systemBeginScreenPass(PHLMONITOR monitor, Render::CRenderContext& ctx) {
         return;
     }
 
-    if (!g_system.active) {
+    if (!g_system.active || g_system.preset == "neutral" || (g_system.preset == "custom" && g_system.params == SFilterParams{})) {
         g_systemDebug = "inactive";
         return;
     }

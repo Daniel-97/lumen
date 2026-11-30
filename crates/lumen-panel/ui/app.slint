@@ -331,7 +331,7 @@ component ActionButton inherits Rectangle {
 }
 
 
-// Small on/off switch used by the system pill.
+// Small on/off switch used by the system row.
 component SystemSwitch inherits Rectangle {
     in property <bool> active: false;
     callback toggled();
@@ -397,6 +397,7 @@ component SystemSwitch inherits Rectangle {
 // System target row at the top of the sidebar.
 component SystemRow inherits Rectangle {
     in property <bool> selected: false;
+    in property <bool> effect-enabled: false;
     in property <bool> active: false;
     in property <string> preset;
     callback clicked();
@@ -458,7 +459,7 @@ component SystemRow inherits Rectangle {
                     overflow: elide;
                 }
                 Text {
-                    text: "Finestre senza filtro proprio";
+                    text: root.effect-enabled && !root.active ? "Nessun effetto (neutro)" : "Finestre senza filtro proprio";
                     color: Theme.text-faint;
                     font-size: Theme.font-xs;
                     overflow: elide;
@@ -480,7 +481,7 @@ component SystemRow inherits Rectangle {
                     }
 
                     SystemSwitch {
-                        active: root.active;
+                        active: root.effect-enabled;
                         toggled => { root.toggled(); }
                     }
                 }
@@ -1114,6 +1115,7 @@ export component MainWindow inherits Window {
     in property <string> preset-description;
 
     in property <bool> system-selected: false;
+    in property <bool> system-enabled: false;
     in property <bool> system-active: false;
     in property <string> system-preset;
     in property <string> system-calibration;
@@ -1257,12 +1259,12 @@ export component MainWindow inherits Window {
                     }
 
                     // Global reset: clears window filters and the system effect.
-                    if root.filters.length > 0 || root.system-active : VerticalLayout {
+                    if root.filters.length > 0 || root.system-preset != "" : VerticalLayout {
                         alignment: center;
                         ActionButton {
                             text: "Reset";
                             compact: true;
-                            accessible-label: "Rimuovi tutti i filtri attivi";
+                            accessible-label: "Rimuovi tutti i filtri";
                             clicked => { root.clear-filters(); }
                         }
                     }
@@ -1494,6 +1496,7 @@ export component MainWindow inherits Window {
 
                         SystemRow {
                             selected: root.system-selected;
+                            effect-enabled: root.system-enabled;
                             active: root.system-active;
                             preset: root.system-preset;
                             clicked => { root.select-system(); }

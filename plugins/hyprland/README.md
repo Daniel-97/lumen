@@ -120,6 +120,8 @@ hyprctl lumen system toggle [trial_seconds]
 - `system screen-shader` riporta il percorso configurato di
   `decoration:screen_shader`, risolto come fa Hyprland, anche quando è attivo
   uno shader Lumen.
+- `neutral` e `custom` con parametri neutri possono restare abilitati
+  senza sostituire lo shader configurato di Hyprland.
 
 La CLI Rust incapsula il flusso con trial/failsafe:
 

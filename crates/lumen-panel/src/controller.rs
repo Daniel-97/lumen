@@ -154,9 +154,14 @@ impl PanelState {
         self.system_selected
     }
 
-    /// True while the global effect is applied (including its trial).
-    pub const fn system_active(&self) -> bool {
+    /// True while the global filter is enabled, even at neutral settings.
+    pub const fn system_enabled(&self) -> bool {
         self.system.active
+    }
+
+    /// True while the global filter visibly changes the output.
+    pub fn system_active(&self) -> bool {
+        self.system.has_effect()
     }
 
     /// Preset label of the global effect, empty when no configuration exists.
@@ -287,12 +292,8 @@ impl PanelState {
         self.selected_address = None;
         self.params_dirty = false;
         self.trial_restart_pending = false;
-        if !self.system.preset.is_empty() {
-            self.selected_preset = Some(self.system.preset.clone());
-        }
-        if let Some(params) = self.system.params {
-            self.custom_params = params;
-        }
+        self.selected_preset = (!self.system.preset.is_empty()).then(|| self.system.preset.clone());
+        self.custom_params = self.system.params.unwrap_or(FilterParams::NEUTRAL);
     }
 
     /// Selects the previous or next window in the filtered list.
@@ -530,6 +531,7 @@ impl PanelState {
 
     /// Toggles the global effect, preserving its preset when turned off.
     pub fn toggle_system(&mut self) {
+        self.refresh_system();
         if self.system.active {
             match self.backend.set_system_enabled(false, 0) {
                 Ok(()) => {
@@ -550,20 +552,20 @@ impl PanelState {
             return;
         }
 
-        let preset = if self.system.preset.is_empty() {
-            self.selected_preset.clone()
-        } else {
-            Some(self.system.preset.clone())
-        };
-        let Some(preset) = preset else {
+        if self.system.preset.is_empty() {
+            self.select_system();
             self.status = "Seleziona un preset per il sistema.".to_owned();
             return;
-        };
-        let params = self.system.params.unwrap_or(self.custom_params);
-        match self.backend.apply_system(&preset, params, TRIAL_SECONDS) {
+        }
+
+        match self.backend.set_system_enabled(true, TRIAL_SECONDS) {
             Ok(()) => {
+                self.cancel_window_trial();
+                let preset = self.system.preset.clone();
                 self.begin_system_trial(&preset);
                 self.status = format!("Effetto di sistema '{}' attivato.", preset_label(&preset));
+                self.params_dirty = false;
+                self.trial_restart_pending = false;
                 self.refresh_system();
             }
             Err(err) => self.set_error("Attivazione effetto di sistema", err),
