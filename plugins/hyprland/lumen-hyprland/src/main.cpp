@@ -48,6 +48,8 @@
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/Shader.hpp>
 #include <hyprland/src/render/pass/ClearPassElement.hpp>
+#include <hyprland/src/render/pass/SurfacePassElement.hpp>
+#include <hyprland/src/render/pass/TransformedWindowPassElement.hpp>
 #include <hyprland/src/render/transformer/Transformer.hpp>
 #include <hyprland/src/render/transformer/TransformerList.hpp>
 #undef private
@@ -423,11 +425,6 @@ void systemDamageAll() {
     }
 }
 
-bool windowHasOwnFilter(PHLWINDOW window) {
-    const auto* transformer = window->effects().transformers()->get<CLumenTransformer>();
-    return transformer && transformer->active();
-}
-
 void systemRestorePrevious() {
     if (!g_system.previous)
         return;
@@ -543,7 +540,27 @@ void systemEndScreenPass() {
     g_system.nativeScreenShader.reset();
 }
 
-void systemBeginScreenPass(PHLMONITOR monitor) {
+CSurfacePassElement* mainSurface(IPassElement& element) {
+    if (element.type() != EK_SURFACE)
+        return nullptr;
+    auto& surface = static_cast<CSurfacePassElement&>(element);
+    return surface.m_data.mainSurface ? &surface : nullptr;
+}
+
+CSurfacePassElement* maskSurface(IPassElement& element) {
+    if (element.type() != EK_TRANSFORMED_WINDOW)
+        return mainSurface(element);
+
+    // A window with its own filter has its main surface in a nested pass.
+    const auto& pass = static_cast<CTransformedWindowPassElement&>(element).m_data.pass;
+    for (const auto& entry : pass->m_passElements) {
+        if (auto* surface = mainSurface(*entry.element))
+            return surface;
+    }
+    return nullptr;
+}
+
+void systemBeginScreenPass(PHLMONITOR monitor, Render::CRenderContext& ctx) {
     ++g_systemStageCount;
     if (!monitor) {
         g_systemDebug = "no monitor";
@@ -589,47 +606,27 @@ void systemBeginScreenPass(PHLMONITOR monitor) {
     std::array<GLfloat, MAX_SYSTEM_RECTS * 4> meta{};
     int                                       count = 0;
 
-    const auto WINDOWS = Desktop::windowState()->windows();
-    const auto SCALE   = static_cast<double>(monitor->m_scale);
-    const auto ACTIVE  = monitor->m_activeWorkspace;
-    const auto SPECIAL = monitor->m_activeSpecialWorkspace;
-
-    // Top-to-bottom: the last window in the vector is the topmost one.
-    for (auto it = WINDOWS.rbegin(); it != WINDOWS.rend() && count < MAX_SYSTEM_RECTS; ++it) {
-        const auto WINDOW = *it;
-        if (!WINDOW || !WINDOW->mapped() || WINDOW->isHidden())
+    // Hyprland builds the pass back-to-front, including floating and layer-shell
+    // surfaces. The first matching rectangle in the shader must be on top.
+    const auto& elements = ctx.m_pass.m_passElements;
+    for (auto it = elements.rbegin(); it != elements.rend() && count < MAX_SYSTEM_RECTS; ++it) {
+        auto* surface = maskSurface(*it->element);
+        if (!surface)
             continue;
-        if (WINDOW->m_monitor.lock() != monitor)
-            continue;
-        if (WINDOW->m_workspace != ACTIVE && WINDOW->m_workspace != SPECIAL)
+        const auto& data = surface->m_data;
+        const auto  BOX  = surface->getTexBox().scale(monitor->m_scale).round();
+        if (BOX.width <= 0 || BOX.height <= 0 || BOX.x + BOX.width <= 0 || BOX.y + BOX.height <= 0 || BOX.x >= monitor->m_transformedSize.x ||
+            BOX.y >= monitor->m_transformedSize.y)
             continue;
 
-        auto       box = WINDOW->layoutBox();
-        if (box.width <= 0 || box.height <= 0)
-            continue;
-        const auto OFFSET = WINDOW->presentation().floatingOffset();
-
-        double x = (box.x + OFFSET.x - monitor->m_position.x) * SCALE;
-        double y = (box.y + OFFSET.y - monitor->m_position.y) * SCALE;
-        double w = box.width * SCALE;
-        double h = box.height * SCALE;
-
-        const double LEFT   = std::max(0.0, x);
-        const double TOP    = std::max(0.0, y);
-        const double RIGHT  = std::min(static_cast<double>(monitor->m_transformedSize.x), x + w);
-        const double BOTTOM = std::min(static_cast<double>(monitor->m_transformedSize.y), y + h);
-        if (RIGHT <= LEFT || BOTTOM <= TOP)
-            continue;
-
-        const double RADIUS = std::clamp(WINDOW->presentation().rounding() * SCALE, 0.0, std::min(RIGHT - LEFT, BOTTOM - TOP) * 0.5);
-        const bool   OWN    = windowHasOwnFilter(WINDOW);
-
-        rects[count * 4 + 0] = static_cast<GLfloat>(LEFT);
-        rects[count * 4 + 1] = static_cast<GLfloat>(TOP);
-        rects[count * 4 + 2] = static_cast<GLfloat>(RIGHT - LEFT);
-        rects[count * 4 + 3] = static_cast<GLfloat>(BOTTOM - TOP);
+        const auto* transformer = data.pWindow ? data.pWindow->effects().transformers()->get<CLumenTransformer>() : nullptr;
+        const double RADIUS = data.dontRound ? 0.0 : std::clamp<double>(data.rounding, 0, std::min(BOX.width, BOX.height) * 0.5);
+        rects[count * 4 + 0] = static_cast<GLfloat>(BOX.x);
+        rects[count * 4 + 1] = static_cast<GLfloat>(BOX.y);
+        rects[count * 4 + 2] = static_cast<GLfloat>(BOX.width);
+        rects[count * 4 + 3] = static_cast<GLfloat>(BOX.height);
         meta[count * 4 + 0]  = static_cast<GLfloat>(RADIUS);
-        meta[count * 4 + 1]  = OWN ? 1.F : 0.F;
+        meta[count * 4 + 1]  = transformer && transformer->active() ? 1.F : 0.F;
         ++count;
     }
 
@@ -920,8 +917,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         return PLUGIN_DESCRIPTION_INFO{"lumen-hyprland", "Failed to register lumen command", "dan", "0.1"};
 
     g_systemRenderListener = Event::bus()->m_events.render.stage.listen([](Event::SRenderStageEvent event) {
-        if (event.stage == RENDER_LAST_MOMENT)
-            systemBeginScreenPass(event.monitor);
+        if (event.stage == RENDER_LAST_MOMENT && event.context)
+            systemBeginScreenPass(event.monitor, event.context->get());
         else if (event.stage == RENDER_POST)
             systemEndScreenPass();
     });

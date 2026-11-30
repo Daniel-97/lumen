@@ -107,8 +107,9 @@ hyprctl lumen system toggle [trial_seconds]
 - `list` usa campi separati da tab: `address, class, title, preset, params,
   active`; i titoli che contengono `" | "` non spostano più i campi.
 - `system` applica il preset all’intero output tramite lo screen shader
-  finale del plugin. Le finestre con un filtro proprio vengono escluse dal
-  passaggio globale (maschera z-order), quindi gli effetti non si sommano.
+  finale del plugin. La maschera segue l’ordine effettivo del pass di render:
+  dove le finestre si sovrappongono conta quella in primo piano. Una finestra
+  con filtro proprio è esclusa dal passaggio globale.
 - `system` conserva preset e parametri su `off`; `clear` li elimina. Un trial
   non confermato viene ripristinato dal timer del plugin anche se il pannello
   muore. `system params` senza durata mantiene la scadenza del trial in corso
@@ -133,6 +134,9 @@ lumen-cli hyprland-clear
 
 - Il transformer agisce sul pass principale della finestra: menu contestuali e
   popup possono non essere filtrati.
+- La maschera globale usa fino a 32 superfici principali per output.
+  Approssima i bordi arrotondati e non separa i contributi di superfici
+  trasparenti già composte.
 - È attivo un preset per finestra; applicarne un altro sostituisce il precedente.
 - Il plugin deve essere caricato all’avvio della sessione (`hyprpm enable` +
   `hyprpm reload` o `hyprctl plugin load`).
