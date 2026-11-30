@@ -228,6 +228,28 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
         preset_label(state.system_preset())
     };
     ui.set_system_preset(system_label.into());
+    if system_selected {
+        let calibration = match state.screen_shader() {
+            Ok(Some(shader)) => match shader.vibrancy {
+                Some(values) => {
+                    let temperature = if values.warmth == 0.0 {
+                        "neutra".to_owned()
+                    } else {
+                        format!("{:+.2}", values.warmth).replace('.', ",")
+                    };
+                    let saturation = format!("{:.2}", values.saturation).replace('.', ",");
+                    let contrast = format!("{:.2}", values.contrast).replace('.', ",");
+                    format!(
+                        "Saturazione {saturation} · Contrasto {contrast} · Temperatura {temperature}"
+                    )
+                }
+                None => shader.name.clone(),
+            },
+            Ok(None) => "Nessuno shader configurato".to_owned(),
+            Err(_) => "Informazioni non disponibili".to_owned(),
+        };
+        ui.set_system_calibration(calibration.into());
+    }
 
     let has_selection = system_selected || selected.is_some();
     ui.set_has_selection(has_selection);

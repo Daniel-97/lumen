@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use lumen_core::types::CoreError;
 use lumen_linux::hyprland::{
-    FilterParams, HyprlandController, HyprlandFilterState, HyprlandSystemState, HyprlandWindow,
+    FilterParams, HyprlandController, HyprlandFilterState, HyprlandScreenShader, HyprlandSystemState,
+    HyprlandWindow,
 };
 
 /// One window shown in the panel.
@@ -92,6 +93,7 @@ pub trait FilterBackend {
     fn confirm(&self) -> Result<(), CoreError>;
     fn clear(&self, address: Option<&str>) -> Result<(), CoreError>;
     fn system_state(&self) -> Result<HyprlandSystemState, CoreError>;
+    fn configured_screen_shader(&self) -> Result<Option<HyprlandScreenShader>, CoreError>;
     fn apply_system(
         &self,
         preset: &str,
@@ -197,6 +199,10 @@ impl FilterBackend for HyprlandBackend {
 
     fn system_state(&self) -> Result<HyprlandSystemState, CoreError> {
         self.controller.system_filter_state()
+    }
+
+    fn configured_screen_shader(&self) -> Result<Option<HyprlandScreenShader>, CoreError> {
+        self.controller.configured_screen_shader()
     }
 
     fn apply_system(

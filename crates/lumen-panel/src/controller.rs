@@ -7,7 +7,8 @@
 
 use std::time::{Duration, Instant};
 
-use lumen_linux::hyprland::{FilterParams, HyprlandSystemState};
+use lumen_core::types::CoreError;
+use lumen_linux::hyprland::{FilterParams, HyprlandScreenShader, HyprlandSystemState};
 
 use crate::app_names::AppNames;
 use crate::backend::{ActiveFilter, FilterBackend, HyprlandBackend, WindowEntry};
@@ -59,6 +60,7 @@ pub struct PanelState {
     selected_address: Option<String>,
     system_selected: bool,
     system: HyprlandSystemState,
+    screen_shader: Result<Option<HyprlandScreenShader>, CoreError>,
     presets: Vec<String>,
     selected_preset: Option<String>,
     filters: Vec<ActiveFilter>,
@@ -92,6 +94,7 @@ impl PanelState {
                 params: None,
                 remaining_ms: 0,
             },
+            screen_shader: Ok(None),
             presets: Vec::new(),
             selected_preset: None,
             filters: Vec::new(),
@@ -159,6 +162,11 @@ impl PanelState {
     /// Preset label of the global effect, empty when no configuration exists.
     pub fn system_preset(&self) -> &str {
         &self.system.preset
+    }
+
+    /// The compositor's configured shader, independent of the current Lumen preset.
+    pub fn screen_shader(&self) -> Result<Option<&HyprlandScreenShader>, &CoreError> {
+        self.screen_shader.as_ref().map(Option::as_ref)
     }
 
     /// Manual filter parameters shown in the sliders.
@@ -237,6 +245,7 @@ impl PanelState {
         self.refresh_presets();
         self.refresh_filters();
         self.refresh_system();
+        self.refresh_screen_shader();
         self.sync_custom_from_selection();
         self.last_refresh = Instant::now();
     }
@@ -274,6 +283,7 @@ impl PanelState {
     pub fn select_system(&mut self) {
         let _ = self.refresh_system();
         self.system_selected = true;
+        self.refresh_screen_shader();
         self.selected_address = None;
         self.params_dirty = false;
         self.trial_restart_pending = false;
@@ -618,6 +628,7 @@ impl PanelState {
             let mut changed = self.refresh_active();
             changed |= self.refresh_filters();
             changed |= self.refresh_system();
+            changed |= self.refresh_screen_shader();
             self.last_refresh = Instant::now();
             refresh |= changed;
         }
@@ -776,6 +787,16 @@ impl PanelState {
             self.status = "Trial di sistema terminato.".to_owned();
         }
 
+        changed
+    }
+
+    fn refresh_screen_shader(&mut self) -> bool {
+        if !self.system_selected {
+            return false;
+        }
+        let shader = self.backend.configured_screen_shader();
+        let changed = shader != self.screen_shader;
+        self.screen_shader = shader;
         changed
     }
 

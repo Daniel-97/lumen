@@ -21,6 +21,10 @@ Il pannello:
 - mostra i preset come tessere con miniature segnaposto disegnate in Slint;
 - in cima alla sidebar offre il bersaglio **Tutto il sistema**, con badge del
   preset e interruttore on/off nella stessa riga;
+- in **Tutto il sistema**, **Taratura Hyprland** mostra in sola lettura
+  saturazione, contrasto e temperatura configurati in `vibrancy.frag`, oppure
+  il nome di un altro shader configurato. Questi valori sono separati da
+  **Personalizzato**; un effetto globale di Lumen usa il proprio shader finale;
 - applica l’effetto globale a finestre, barre, layer shell, wallpaper e
   pannello; le finestre con un filtro proprio mantengono il proprio effetto
   (senza sommarlo al globale);

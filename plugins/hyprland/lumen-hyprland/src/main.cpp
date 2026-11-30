@@ -32,8 +32,10 @@
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
+#include <hyprland/src/config/ConfigManager.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/event/EventBus.hpp>
+#include <hyprland/src/helpers/MiscFunctions.hpp>
 #include <hyprland/src/helpers/signal/Signal.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopTimer.hpp>
@@ -665,9 +667,17 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
 
     if (ACTION == "system") {
         if (tokens.size() < 3)
-            return IPC::Socket1::SResponse("lumen: system usage: status | set <preset> [trial] [b c s t] | params <b> <c> <s> <t> [trial] | confirm | revert | on [trial] | off | clear | toggle [trial]\n");
+            return IPC::Socket1::SResponse("lumen: system usage: status | screen-shader | set <preset> [trial] [b c s t] | params <b> <c> <s> <t> [trial] | confirm | revert | on [trial] | off | clear | toggle [trial]\n");
 
         const auto& SUB = tokens[2];
+
+        if (SUB == "screen-shader") {
+            static auto PSCREEN = CConfigValue<std::string>("decoration:screen_shader");
+            const auto& PATH = *PSCREEN;
+            if (PATH.empty() || PATH == STRVAL_EMPTY)
+                return IPC::Socket1::SResponse("lumen-screen-shader\t");
+            return IPC::Socket1::SResponse(std::format("lumen-screen-shader\t{}", absolutePath(PATH, Config::mgr()->getMainConfigPath())));
+        }
 
         // IPC can run before the timer callback even after its deadline.
         if (g_system.timer && g_system.timer->passed()) {

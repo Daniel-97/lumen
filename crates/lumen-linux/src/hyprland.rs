@@ -7,6 +7,9 @@ use std::process::Command;
 use lumen_core::types::CoreError;
 use serde::Deserialize;
 
+mod screen_shader;
+pub use screen_shader::{HyprlandScreenShader, VibrancyCalibration};
+
 /// Maximum windows accepted from `hyprctl clients -j`.
 pub const MAX_HYPRLAND_WINDOWS: usize = 256;
 
@@ -474,6 +477,19 @@ impl HyprlandController {
     pub fn system_filter_state(&self) -> Result<HyprlandSystemState, CoreError> {
         let output = run_hyprctl(&["lumen", "system", "status"])?;
         parse_system_status(&output)
+    }
+
+    /// Reads the configured screen shader independently of Lumen's active filter.
+    pub fn configured_screen_shader(&self) -> Result<Option<HyprlandScreenShader>, CoreError> {
+        let output = run_hyprctl(&["lumen", "system", "screen-shader"])?;
+        let output = output.strip_suffix('\n').unwrap_or(&output);
+        let path = output
+            .strip_prefix("lumen-screen-shader\t")
+            .ok_or_else(|| CoreError::BackendFailure {
+                backend: "hyprland",
+                detail: "Lumen plugin did not report the configured screen shader".to_owned(),
+            })?;
+        Ok(screen_shader::read_configured_shader(std::path::Path::new(path)))
     }
 
     /// Applies a preset to the whole system.

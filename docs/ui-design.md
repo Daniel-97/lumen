@@ -94,6 +94,8 @@ rinominati senza aggiornare `ui_bridge.rs`.
 - `MainWindow.system-selected`, `system-active` e `system-preset` descrivono
   il bersaglio globale; `select-system()`, `toggle-system()` e
   `remove-system()` sono le relative azioni.
+- `MainWindow.system-calibration: string` è il riepilogo in sola lettura dello
+  shader configurato in Hyprland, mostrato solo con il sistema selezionato.
 - `MainWindow.preset-description` è usato solo per l’avviso del sistema con
   `invert`.
 

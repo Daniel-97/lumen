@@ -1116,6 +1116,7 @@ export component MainWindow inherits Window {
     in property <bool> system-selected: false;
     in property <bool> system-active: false;
     in property <string> system-preset;
+    in property <string> system-calibration;
 
     in property <bool> trial-visible: false;
     in property <bool> trial-paused: false;
@@ -1613,6 +1614,24 @@ export component MainWindow inherits Window {
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        if root.system-selected : VerticalLayout {
+                            spacing: Theme.space-2xs;
+
+                            Text {
+                                text: "Taratura Hyprland";
+                                color: Theme.text;
+                                font-size: Theme.font-sm;
+                                font-weight: Theme.weight-semibold;
+                            }
+
+                            Text {
+                                text: root.system-calibration;
+                                color: Theme.text-muted;
+                                font-size: Theme.font-sm;
+                                wrap: word-wrap;
                             }
                         }
                     }

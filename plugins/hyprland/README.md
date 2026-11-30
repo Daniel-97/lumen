@@ -80,6 +80,7 @@ hyprctl lumen confirm
 hyprctl lumen clear [selector]
 hyprctl lumen list
 hyprctl lumen system status
+hyprctl lumen system screen-shader
 hyprctl lumen system set <preset> [trial_seconds] [b c s t]
 hyprctl lumen system params <b> <c> <s> <t> [trial_seconds]
 hyprctl lumen system confirm
@@ -114,6 +115,9 @@ hyprctl lumen system toggle [trial_seconds]
   oppure ne avvia uno di 15 s se non ce n'è uno; `system revert` ha effetto
   solo durante un trial. Il plugin salva e ripristina un eventuale
   `decoration:screen_shader` dell’utente.
+- `system screen-shader` riporta il percorso configurato di
+  `decoration:screen_shader`, risolto come fa Hyprland, anche quando è attivo
+  uno shader Lumen.
 
 La CLI Rust incapsula il flusso con trial/failsafe:
 
