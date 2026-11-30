@@ -400,10 +400,8 @@ struct SSystemState {
     std::optional<SSystemSnapshot>  previous;
     SP<CEventLoopTimer>             timer;
     SP<CShader>                     shader;
+    SP<CShader>                     nativeScreenShader;
     std::string                     shaderPreset;
-    std::string                     savedScreenShaderPath;
-    bool                            hasSavedScreenShader = false;
-    bool                            restoreScreenShader  = false;
     GLint                           brightnessLocation   = -1;
     GLint                           contrastLocation     = -1;
     GLint                           saturationLocation   = -1;
@@ -441,8 +439,6 @@ void systemRestorePrevious() {
     g_system.preset    = std::move(previous.preset);
     g_system.params    = previous.params;
 
-    g_system.shaderPreset.clear();
-    g_system.restoreScreenShader = !g_system.active;
     systemDamageAll();
 }
 
@@ -465,20 +461,11 @@ void systemApply(const std::string& preset, const SFilterParams& params, int tri
     // when the panel applies a different preset during the same trial.
     if (!confirmNow && !g_system.previous)
         g_system.previous = SSystemSnapshot{g_system.active, g_system.confirmed, g_system.preset, g_system.params};
-    if (!g_system.active) {
-        static auto PSCREEN = CConfigValue<std::string>("decoration:screen_shader");
-        g_system.savedScreenShaderPath = *PSCREEN;
-        g_system.hasSavedScreenShader  = true;
-    }
 
-    if (g_system.preset != preset)
-        g_system.shaderPreset.clear();
-
-    g_system.active               = true;
-    g_system.confirmed            = confirmNow;
-    g_system.preset               = preset;
-    g_system.params               = params;
-    g_system.restoreScreenShader  = false;
+    g_system.active    = true;
+    g_system.confirmed = confirmNow;
+    g_system.preset    = preset;
+    g_system.params    = params;
     if (confirmNow) {
         g_system.previous.reset();
         unregisterTimer(g_system.timer);
@@ -502,8 +489,6 @@ void systemOff() {
     g_system.active    = false;
     g_system.confirmed = true;
     g_system.previous.reset();
-    g_system.shaderPreset.clear();
-    g_system.restoreScreenShader = true;
     unregisterTimer(g_system.timer);
     systemDamageAll();
 }
@@ -514,8 +499,6 @@ void systemClear() {
     g_system.preset.clear();
     g_system.params = SFilterParams{};
     g_system.previous.reset();
-    g_system.shaderPreset.clear();
-    g_system.restoreScreenShader = true;
     unregisterTimer(g_system.timer);
     systemDamageAll();
 }
@@ -550,20 +533,21 @@ bool systemCompileShader() {
     return true;
 }
 
-void systemRenderStage(PHLMONITOR monitor) {
+void systemEndScreenPass() {
+    if (!g_system.nativeScreenShader)
+        return;
+
+    auto& screenShader = Render::GL::g_pHyprOpenGL->m_finalScreenShader;
+    if (screenShader == g_system.shader)
+        screenShader = g_system.nativeScreenShader;
+    g_system.nativeScreenShader.reset();
+}
+
+void systemBeginScreenPass(PHLMONITOR monitor) {
     ++g_systemStageCount;
     if (!monitor) {
         g_systemDebug = "no monitor";
         return;
-    }
-
-    if (g_system.restoreScreenShader) {
-        Render::GL::g_pHyprOpenGL->makeEGLCurrent();
-        Render::GL::g_pHyprOpenGL->applyScreenShader(g_system.savedScreenShaderPath);
-        g_system.shader.reset();
-        g_system.shaderPreset.clear();
-        g_system.restoreScreenShader = false;
-        g_systemDebug = "restored";
     }
 
     if (!g_system.active) {
@@ -585,7 +569,11 @@ void systemRenderStage(PHLMONITOR monitor) {
         g_systemDebug = "compiled";
     }
 
-    Render::GL::g_pHyprOpenGL->m_finalScreenShader = g_system.shader;
+    // Hyprland reloads its shader into this slot at the start of rendering.
+    // Borrow it only for this pass so a reload can never mutate Lumen's shader.
+    auto& screenShader = Render::GL::g_pHyprOpenGL->m_finalScreenShader;
+    g_system.nativeScreenShader = screenShader;
+    screenShader = g_system.shader;
     Render::GL::g_pHyprOpenGL->useShader(g_system.shader);
 
     if (g_system.brightnessLocation >= 0)
@@ -754,8 +742,6 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
             if (!g_system.previous || trialSeconds > 0) {
                 systemApply("custom", params, trialSeconds <= 0 ? DEFAULT_TRIAL_SECONDS : trialSeconds, false);
             } else {
-                if (g_system.preset != "custom")
-                    g_system.shaderPreset.clear();
                 g_system.preset = "custom";
                 g_system.params = params;
                 systemDamageAll();
@@ -934,8 +920,10 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         return PLUGIN_DESCRIPTION_INFO{"lumen-hyprland", "Failed to register lumen command", "dan", "0.1"};
 
     g_systemRenderListener = Event::bus()->m_events.render.stage.listen([](Event::SRenderStageEvent event) {
-        if (event.stage == RENDER_LAST_MOMENT && event.monitor)
-            systemRenderStage(event.monitor);
+        if (event.stage == RENDER_LAST_MOMENT)
+            systemBeginScreenPass(event.monitor);
+        else if (event.stage == RENDER_POST)
+            systemEndScreenPass();
     });
 
     return PLUGIN_DESCRIPTION_INFO{"lumen-hyprland", "Per-window visual filters", "dan", "0.1"};
@@ -945,15 +933,16 @@ APICALL EXPORT void PLUGIN_EXIT() {
     // Stop callbacks before tearing down state: a render stage must never run
     // against a partially unloaded plugin.
     g_systemRenderListener.reset();
+    systemEndScreenPass();
     unregisterTimer(g_system.timer);
     clearStates();
 
     if (g_system.shader) {
         Render::GL::g_pHyprOpenGL->makeEGLCurrent();
-        Render::GL::g_pHyprOpenGL->m_finalScreenShader = Hyprutils::Memory::makeShared<CShader>();
         g_system.shader.reset();
-        g_pHyprRenderer->m_reloadScreenShader = true;
     }
+    if (g_system.active)
+        systemDamageAll();
 
     if (g_lumenCommand) {
         HyprlandAPI::unregisterHyprCtlCommand(PHANDLE, g_lumenCommand);

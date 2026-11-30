@@ -113,8 +113,9 @@ hyprctl lumen system toggle [trial_seconds]
   non confermato viene ripristinato dal timer del plugin anche se il pannello
   muore. `system params` senza durata mantiene la scadenza del trial in corso
   oppure ne avvia uno di 15 s se non ce n'è uno; `system revert` ha effetto
-  solo durante un trial. Il plugin salva e ripristina un eventuale
-  `decoration:screen_shader` dell’utente.
+  solo durante un trial. Lumen usa il proprio shader solo nel passaggio
+  finale del frame: Hyprland continua a ricaricare il suo shader configurato,
+  che torna visibile quando il filtro Lumen termina.
 - `system screen-shader` riporta il percorso configurato di
   `decoration:screen_shader`, risolto come fa Hyprland, anche quando è attivo
   uno shader Lumen.
