@@ -300,3 +300,9 @@ msgstr "Muovi uno slider per avviare un trial di 6s."
 
 msgid "on {0}"
 msgstr "su {0}"
+
+msgid "Desktop {0}"
+msgstr "Desktop {0}"
+
+msgid "Special desktop"
+msgstr "Desktop speciale"

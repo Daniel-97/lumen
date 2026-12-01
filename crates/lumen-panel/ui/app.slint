@@ -519,8 +519,34 @@ component SidebarRow inherits Rectangle {
 
     height: Theme.row-height;
     accessible-role: button;
-    accessible-label: root.entry.label;
+    accessible-label: root.entry.label + " · " + root.entry.detail;
     accessible-action-default => { root.clicked(); }
+
+    Tooltip {
+        Rectangle {
+            width: 440px;
+            background: Theme.panel-raised;
+            border-color: Theme.border-strong;
+            border-width: Theme.hairline;
+            border-radius: Theme.radius-md;
+            VerticalLayout {
+                padding: Theme.space-md;
+                spacing: Theme.space-xs;
+                Text {
+                    text: root.entry.label;
+                    color: Theme.text;
+                    font-size: Theme.font-sm;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.entry.detail;
+                    color: Theme.text-muted;
+                    font-size: Theme.font-xs;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
 
     card := Rectangle {
         x: 0px;

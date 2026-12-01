@@ -17,10 +17,29 @@ pub struct WindowEntry {
     pub icon_path: Option<PathBuf>,
     pub title: String,
     pub geometry: String,
+    pub workspace: i64,
     pub visible: bool,
 }
 
 impl WindowEntry {
+    /// Application name, falling back to its compositor class.
+    pub fn application_name(&self) -> &str {
+        if self.app_name.is_empty() {
+            &self.class
+        } else {
+            &self.app_name
+        }
+    }
+
+    /// Document/page title first, with an application fallback for untitled windows.
+    pub fn sidebar_title(&self) -> &str {
+        if self.title.trim().is_empty() {
+            self.application_name()
+        } else {
+            &self.title
+        }
+    }
+
     pub fn label(&self) -> String {
         let name = if self.app_name.is_empty() {
             &self.class
@@ -247,6 +266,7 @@ fn map_window(window: HyprlandWindow) -> WindowEntry {
         icon_path: None,
         title: window.title,
         geometry,
+        workspace: window.workspace,
         visible,
     }
 }
@@ -275,12 +295,16 @@ mod tests {
             icon_path: None,
             title: "Docs".to_owned(),
             geometry: "800x600+0+0".to_owned(),
+            workspace: 2,
             visible: true,
         };
         assert_eq!(window.label(), "Firefox — Docs");
         assert_eq!(window.size_label(), "800x600");
+        assert_eq!(window.sidebar_title(), "Docs");
         assert!(window.matches("FIRE"));
         assert!(window.matches("docs"));
         assert!(!window.matches("terminal"));
+        let untitled = WindowEntry { title: " ".to_owned(), ..window };
+        assert_eq!(untitled.sidebar_title(), "Firefox");
     }
 }

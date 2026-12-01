@@ -15,6 +15,9 @@ Il pannello:
   `$XDG_DATA_HOME/lumen/hyprland/lumen-hyprland.so`
   (oppure `$LUMEN_HYPRLAND_PLUGIN`);
 - elenca finestre e preset dal plugin;
+- nella sidebar mette in primo piano il titolo del documento o della pagina;
+  sotto mostra app, desktop e dimensioni. Al passaggio del mouse una tooltip
+  mostra il titolo completo e i dettagli, senza spostare il focus della finestra;
 - risolve gli app id (`com.mitchell.ghostty`) nel nome leggibile dell’app
   (`Ghostty`) e nella relativa icona, leggendo `.desktop` e temi icone XDG,
   Flatpak e Snap;

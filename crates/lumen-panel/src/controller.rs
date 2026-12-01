@@ -657,8 +657,8 @@ impl PanelState {
             }
         }
         if self.last_refresh.elapsed() >= AUTO_REFRESH {
-            self.refresh_windows();
-            let mut changed = self.refresh_active();
+            let mut changed = self.refresh_windows();
+            changed |= self.refresh_active();
             changed |= self.refresh_filters();
             changed |= self.refresh_system();
             changed |= self.refresh_screen_shader();
@@ -680,7 +680,7 @@ impl PanelState {
         }));
     }
 
-    fn refresh_windows(&mut self) {
+    fn refresh_windows(&mut self) -> bool {
         match self.backend.list_windows() {
             Ok(windows) => {
                 let mut windows: Vec<WindowEntry> = windows
@@ -691,9 +691,14 @@ impl PanelState {
                     window.app_name = self.app_names.resolve(&window.class);
                     window.icon_path = self.app_names.resolve_icon(&window.class);
                 }
+                let changed = self.windows != windows;
                 self.windows = windows;
+                changed
             }
-            Err(err) => self.set_error("Could not list windows", err),
+            Err(err) => {
+                self.set_error("Could not list windows", err);
+                false
+            }
         }
     }
 

@@ -16,6 +16,7 @@ use std::time::Duration;
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
 
 use crate::controller::{preset_label, PanelState, TrialTarget};
+use crate::backend::WindowEntry;
 use crate::i18n::{Language, Preference};
 use crate::{FilterRow, MainWindow, PresetRow, WindowRow};
 
@@ -410,8 +411,8 @@ fn window_rows(state: &PanelState, icons: &mut IconCache) -> Vec<WindowRow> {
                 .map_or_else(Image::default, |path| icons.icon_for(path));
             WindowRow {
                 address: window.address.clone().into(),
-                label: window.label().into(),
-                detail: window.size_label().to_owned().into(),
+                label: window.sidebar_title().into(),
+                detail: window_detail(window, language).into(),
                 icon,
                 active: state.active_address() == Some(window.address.as_str()),
                 selected: state.selected_address() == Some(window.address.as_str()),
@@ -421,6 +422,15 @@ fn window_rows(state: &PanelState, icons: &mut IconCache) -> Vec<WindowRow> {
             }
         })
         .collect()
+}
+
+fn window_detail(window: &WindowEntry, language: Language) -> String {
+    let workspace = if window.workspace > 0 {
+        language.format("Desktop {0}", &[&window.workspace.to_string()])
+    } else {
+        language.tr("Special desktop").to_owned()
+    };
+    format!("{} · {workspace} · {}", window.application_name(), window.size_label())
 }
 
 fn preset_rows(state: &PanelState) -> Vec<PresetRow> {
@@ -461,7 +471,24 @@ fn filter_rows(state: &PanelState) -> Vec<FilterRow> {
 
 #[cfg(test)]
 mod tests {
-    use super::{countdown_text, Language};
+    use super::{countdown_text, window_detail, Language, WindowEntry};
+
+    #[test]
+    fn sidebar_details_distinguish_windows_by_application_and_desktop() {
+        let window = WindowEntry {
+            address: "0x1".to_owned(),
+            class: "firefox".to_owned(),
+            app_name: "Firefox".to_owned(),
+            icon_path: None,
+            title: "Documentation".to_owned(),
+            geometry: "1280x720+0+0".to_owned(),
+            workspace: 2,
+            visible: true,
+        };
+        assert_eq!(window_detail(&window, Language::English), "Firefox · Desktop 2 · 1280x720");
+        let special = WindowEntry { workspace: -99, ..window };
+        assert_eq!(window_detail(&special, Language::Italian), "Firefox · Desktop speciale · 1280x720");
+    }
 
     #[test]
     fn countdown_shows_whole_seconds() {
