@@ -44,8 +44,9 @@ Il pannello:
   il nome di un altro shader configurato. Questi valori sono separati da
   **Personalizzato**; un effetto globale di Lumen usa il proprio shader finale;
 - applica l’effetto globale a finestre, barre, layer shell, wallpaper e
-  pannello; le finestre con un filtro proprio mantengono il proprio effetto
-  (senza sommarlo al globale);
+  pannello, comprese le finestre fullscreen: il direct scanout viene sospeso
+  solo mentre il globale ha un effetto visibile; le finestre con un filtro
+  proprio mantengono il proprio effetto, senza sommarlo al globale;
 - applica il preset non appena clicchi sulla tessera; nessun filtro viene
   applicato prima del clic;
 - evidenzia con un bordo verde il preset attivo sulla finestra selezionata,

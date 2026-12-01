@@ -91,6 +91,9 @@ std::string toLower(std::string value) {
     return value;
 }
 
+// True while the global filter must be composed, so direct scanout is blocked.
+bool g_systemScanoutBlocked = false;
+
 // Drop the event loop's reference before the plugin's callback code can unload.
 // Call only outside the timer callback; the loop owns a snapshot while firing.
 void unregisterTimer(SP<CEventLoopTimer>& timer) {
@@ -296,9 +299,38 @@ class CLumenTransformer : public Render::IWindowTransformer {
     GLint               m_temperatureLocation = -1;
 };
 
+// A pass-through transformer whose only job is to keep a fullscreen window out
+// of direct scanout while the global filter needs the final composition pass.
+class CLumenDirectScanoutBlocker : public Render::IWindowTransformer {
+  public:
+    Render::SWindowTransformBuffer transform(Render::CRenderContext&, const Render::SWindowTransformBuffer& in, const Render::SWindowTransformContext&) override {
+        return in;
+    }
+
+    int priority() const override {
+        return 100;
+    }
+
+    bool active() const override {
+        return m_active && g_systemScanoutBlocked;
+    }
+
+    bool blocksDirectScanout() const override {
+        return m_active && g_systemScanoutBlocked;
+    }
+
+    void disable() {
+        m_active = false;
+    }
+
+  private:
+    bool m_active = true;
+};
+
 // Hyprland can remove inactive transformers before the next IPC request.
 // Keep only weak references to their windows and look up the live transformer.
 std::vector<PHLWINDOWREF> g_filteredWindows;
+std::vector<PHLWINDOWREF> g_scanoutBlockedWindows;
 
 PHLWINDOW findWindow(const std::string& selector) {
     if (selector == "active")
@@ -418,6 +450,69 @@ CHyprSignalListener g_systemRenderListener;
 uint64_t            g_systemStageCount = 0;
 std::string         g_systemDebug      = "init";
 
+bool systemHasEffect() {
+    return g_system.active && !g_system.preset.empty() && g_system.preset != "neutral" &&
+        (g_system.preset != "custom" || !(g_system.params == SFilterParams{}));
+}
+
+void systemRemoveScanoutBlockers() {
+    for (const auto& reference : g_scanoutBlockedWindows) {
+        if (const auto WINDOW = reference.lock()) {
+            const auto& transformers = WINDOW->effects().transformers();
+            if (auto* blocker = transformers->get<CLumenDirectScanoutBlocker>()) {
+                blocker->disable();
+                transformers->removeInactive();
+            }
+        }
+    }
+    g_scanoutBlockedWindows.clear();
+}
+
+void systemSyncScanoutBlockers() {
+    if (!g_systemScanoutBlocked) {
+        systemRemoveScanoutBlockers();
+        return;
+    }
+
+    std::vector<PHLWINDOW> solitary;
+    for (const auto& monitor : State::monitorState()->monitors()) {
+        if (!monitor)
+            continue;
+        if (const auto WINDOW = monitor->m_solitaryClient.lock())
+            solitary.emplace_back(WINDOW);
+    }
+
+    // A window that left fullscreen, closed, or gained its own filter no longer
+    // needs the blocker; remove it immediately to avoid an unnecessary pass.
+    for (auto it = g_scanoutBlockedWindows.begin(); it != g_scanoutBlockedWindows.end();) {
+        const auto WINDOW = it->lock();
+        const auto* OWN = WINDOW ? WINDOW->effects().transformers()->get<CLumenTransformer>() : nullptr;
+        const bool KEEP = WINDOW && !(OWN && OWN->active()) &&
+            std::ranges::any_of(solitary, [&](const auto& candidate) { return candidate == WINDOW; });
+        if (KEEP) {
+            ++it;
+            continue;
+        }
+        if (WINDOW) {
+            const auto& transformers = WINDOW->effects().transformers();
+            if (auto* blocker = transformers->get<CLumenDirectScanoutBlocker>()) {
+                blocker->disable();
+                transformers->removeInactive();
+            }
+        }
+        it = g_scanoutBlockedWindows.erase(it);
+    }
+
+    for (const auto& WINDOW : solitary) {
+        const auto& transformers = WINDOW->effects().transformers();
+        const auto* OWN = transformers->get<CLumenTransformer>();
+        if ((OWN && OWN->active()) || transformers->get<CLumenDirectScanoutBlocker>())
+            continue;
+        if (transformers->emplace<CLumenDirectScanoutBlocker>())
+            g_scanoutBlockedWindows.emplace_back(WINDOW);
+    }
+}
+
 void systemDamageAll() {
     for (const auto& monitor : State::monitorState()->monitors()) {
         if (monitor)
@@ -436,6 +531,8 @@ void systemRestorePrevious() {
     g_system.preset    = std::move(previous.preset);
     g_system.params    = previous.params;
 
+    g_systemScanoutBlocked = systemHasEffect();
+    systemSyncScanoutBlockers();
     systemDamageAll();
 }
 
@@ -469,6 +566,8 @@ void systemApply(const std::string& preset, const SFilterParams& params, int tri
     } else {
         systemStartTrial(trialSeconds);
     }
+    g_systemScanoutBlocked = systemHasEffect();
+    systemSyncScanoutBlockers();
     systemDamageAll();
 }
 
@@ -478,6 +577,8 @@ void systemConfirm() {
     g_system.confirmed = true;
     g_system.previous.reset();
     unregisterTimer(g_system.timer);
+    g_systemScanoutBlocked = systemHasEffect();
+    systemSyncScanoutBlockers();
 }
 
 void systemOff() {
@@ -487,6 +588,8 @@ void systemOff() {
     g_system.confirmed = true;
     g_system.previous.reset();
     unregisterTimer(g_system.timer);
+    g_systemScanoutBlocked = false;
+    systemSyncScanoutBlockers();
     systemDamageAll();
 }
 
@@ -497,6 +600,8 @@ void systemClear() {
     g_system.params = SFilterParams{};
     g_system.previous.reset();
     unregisterTimer(g_system.timer);
+    g_systemScanoutBlocked = false;
+    systemSyncScanoutBlockers();
     systemDamageAll();
 }
 
@@ -569,7 +674,10 @@ void systemBeginScreenPass(PHLMONITOR monitor, Render::CRenderContext& ctx) {
         return;
     }
 
-    if (!g_system.active || g_system.preset == "neutral" || (g_system.preset == "custom" && g_system.params == SFilterParams{})) {
+    g_systemScanoutBlocked = systemHasEffect();
+    systemSyncScanoutBlockers();
+
+    if (!g_systemScanoutBlocked) {
         g_systemDebug = "inactive";
         return;
     }
@@ -678,8 +786,8 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
         if (SUB == "debug") {
             const auto SHADER_PROGRAM = g_system.shader ? g_system.shader->program() : 0U;
             const auto FINAL_PROGRAM  = Render::GL::g_pHyprOpenGL->m_finalScreenShader ? Render::GL::g_pHyprOpenGL->m_finalScreenShader->program() : 0U;
-            return IPC::Socket1::SResponse(std::format("lumen-system-debug\t{}\t{}\t{}\t{}\t{}\n", g_systemStageCount, SHADER_PROGRAM, FINAL_PROGRAM, g_systemDebug,
-                                                       g_system.active ? 1 : 0));
+            return IPC::Socket1::SResponse(std::format("lumen-system-debug\t{}\t{}\t{}\t{}\t{}\t{}\n", g_systemStageCount, SHADER_PROGRAM, FINAL_PROGRAM, g_systemDebug,
+                                                       g_system.active ? 1 : 0, g_scanoutBlockedWindows.size()));
         }
 
         if (SUB == "confirm") {
@@ -743,6 +851,8 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
             } else {
                 g_system.preset = "custom";
                 g_system.params = params;
+                g_systemScanoutBlocked = systemHasEffect();
+                systemSyncScanoutBlockers();
                 systemDamageAll();
             }
             return IPC::Socket1::SResponse("lumen: system params updated\n");
@@ -933,6 +1043,8 @@ APICALL EXPORT void PLUGIN_EXIT() {
     // against a partially unloaded plugin.
     g_systemRenderListener.reset();
     systemEndScreenPass();
+    g_systemScanoutBlocked = false;
+    systemRemoveScanoutBlockers();
     unregisterTimer(g_system.timer);
     clearStates();
 

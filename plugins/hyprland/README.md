@@ -122,6 +122,11 @@ hyprctl lumen system toggle [trial_seconds]
   uno shader Lumen.
 - `neutral` e `custom` con parametri neutri possono restare abilitati
   senza sostituire lo shader configurato di Hyprland.
+- Un filtro globale non neutro sospende il direct scanout delle finestre
+  fullscreen: vengono composte, così lo shader finale si applica anche a
+  video e giochi fullscreen. Il blocco è attivo solo con un effetto visibile e
+  viene rimosso quando si esce dal fullscreen, si spegne il globale o si
+  scarica il plugin.
 
 La CLI Rust incapsula il flusso con trial/failsafe:
 
