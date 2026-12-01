@@ -313,6 +313,8 @@ impl WaylandOverlayManager {
             if let Some(existing) = pools.get(output_name)
                 && existing.slots.iter().any(|slot| slot.in_use)
             {
+                // Release the displayed buffer before waiting for a resized pool.
+                self.clear(conn, output_name)?;
                 return Ok(false);
             }
             if let Some(old_pool) = pools.remove(output_name) {
@@ -367,12 +369,12 @@ impl WaylandOverlayManager {
             resource: "overlay_stride_bytes",
             limit: MAX_FRAME_BYTES,
         })?;
-        let size_bytes = u64::from(stride)
-            .checked_mul(u64::from(height_px))
-            .ok_or(CoreError::CapacityExceeded {
+        let size_bytes = u64::from(stride).checked_mul(u64::from(height_px)).ok_or(
+            CoreError::CapacityExceeded {
                 resource: "overlay_shm_bytes",
                 limit: MAX_FRAME_BYTES,
-            })?;
+            },
+        )?;
         if size_bytes > MAX_FRAME_BYTES as u64 {
             return Err(CoreError::CapacityExceeded {
                 resource: "overlay_shm_bytes",
@@ -583,6 +585,9 @@ impl WaylandOverlayManager {
         conn.send_request(st.wl_surface_id, 6, None, |_args| Ok(()))?;
         // Destroy pool (buffer stays valid until compositor releases it; surface keeps ref).
         conn.send_request(pool_id, 1, None, |_args| Ok(()))?;
+        // The surface retains its attachment even after the protocol object dies.
+        conn.send_request(buffer_id, 0, None, |_args| Ok(()))?;
+        conn.retire_buffer_id(buffer_id);
         conn.roundtrip()?;
         Ok(())
     }

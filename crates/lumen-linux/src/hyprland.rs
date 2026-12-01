@@ -163,7 +163,6 @@ pub struct HyprlandFilterState {
     pub params: Option<FilterParams>,
 }
 
-
 /// Global, system-wide filter state reported by the plugin.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HyprlandSystemState {
@@ -186,7 +185,9 @@ impl HyprlandSystemState {
             && !self.preset.is_empty()
             && self.preset != "neutral"
             && (self.preset != "custom"
-                || self.params.is_some_and(|params| params != FilterParams::NEUTRAL))
+                || self
+                    .params
+                    .is_some_and(|params| params != FilterParams::NEUTRAL))
     }
 
     /// True while a trial is still pending.
@@ -333,9 +334,7 @@ impl HyprlandController {
         }
         let data_home = std::env::var("XDG_DATA_HOME")
             .map(PathBuf::from)
-            .or_else(|_| {
-                std::env::var("HOME").map(|home| PathBuf::from(home).join(".local/share"))
-            })
+            .or_else(|_| std::env::var("HOME").map(|home| PathBuf::from(home).join(".local/share")))
             .ok()?;
         let path = data_home
             .join("lumen")
@@ -361,7 +360,10 @@ impl HyprlandController {
         validate_trial(trial_seconds)?;
 
         let available = self.list_presets()?;
-        if !available.iter().any(|known| known.eq_ignore_ascii_case(preset)) {
+        if !available
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(preset))
+        {
             return Err(CoreError::BackendFailure {
                 backend: "hyprland",
                 detail: format!("unsupported filter preset: {preset}"),
@@ -489,6 +491,19 @@ impl HyprlandController {
         }
     }
 
+    /// Confirms only the requested window, without approving other clients' trials.
+    pub fn confirm_window_filter(&self, selector: &str) -> Result<(), CoreError> {
+        validate_selector(selector)?;
+        let output = run_hyprctl(&["lumen", "confirm", selector])?;
+        if output.trim() == "lumen: confirmed" {
+            Ok(())
+        } else {
+            Err(CoreError::BackendFailure {
+                backend: "hyprland",
+                detail: output,
+            })
+        }
+    }
 
     /// Reads the global system filter state from the plugin.
     pub fn system_filter_state(&self) -> Result<HyprlandSystemState, CoreError> {
@@ -506,7 +521,9 @@ impl HyprlandController {
                 backend: "hyprland",
                 detail: "Lumen plugin did not report the configured screen shader".to_owned(),
             })?;
-        Ok(screen_shader::read_configured_shader(std::path::Path::new(path)))
+        Ok(screen_shader::read_configured_shader(std::path::Path::new(
+            path,
+        )))
     }
 
     /// Applies a preset to the whole system.
@@ -520,7 +537,10 @@ impl HyprlandController {
         validate_params(params)?;
 
         let available = self.list_presets()?;
-        if !available.iter().any(|known| known.eq_ignore_ascii_case(preset)) {
+        if !available
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(preset))
+        {
             return Err(CoreError::BackendFailure {
                 backend: "hyprland",
                 detail: format!("unsupported filter preset: {preset}"),
@@ -594,7 +614,11 @@ impl HyprlandController {
     }
 
     /// Turns the global effect on (saved preset) or off.
-    pub fn set_system_filter_enabled(&self, enabled: bool, trial_seconds: u64) -> Result<(), CoreError> {
+    pub fn set_system_filter_enabled(
+        &self,
+        enabled: bool,
+        trial_seconds: u64,
+    ) -> Result<(), CoreError> {
         validate_trial(trial_seconds)?;
         let output = if enabled {
             let trial = trial_seconds.to_string();
@@ -677,10 +701,25 @@ fn validate_trial(trial_seconds: u64) -> Result<(), CoreError> {
 }
 
 fn validate_params(params: FilterParams) -> Result<(), CoreError> {
-    validate_param("brightness", params.brightness, MIN_BRIGHTNESS, MAX_BRIGHTNESS)?;
+    validate_param(
+        "brightness",
+        params.brightness,
+        MIN_BRIGHTNESS,
+        MAX_BRIGHTNESS,
+    )?;
     validate_param("contrast", params.contrast, MIN_CONTRAST, MAX_CONTRAST)?;
-    validate_param("saturation", params.saturation, MIN_SATURATION, MAX_SATURATION)?;
-    validate_param("temperature", params.temperature, MIN_TEMPERATURE, MAX_TEMPERATURE)
+    validate_param(
+        "saturation",
+        params.saturation,
+        MIN_SATURATION,
+        MAX_SATURATION,
+    )?;
+    validate_param(
+        "temperature",
+        params.temperature,
+        MIN_TEMPERATURE,
+        MAX_TEMPERATURE,
+    )
 }
 
 fn validate_param(field: &'static str, value: f32, min: f32, max: f32) -> Result<(), CoreError> {
@@ -739,14 +778,15 @@ fn select_window(windows: &[HyprlandWindow], query: &str) -> Option<HyprlandWind
 }
 
 fn run_hyprctl(args: &[&str]) -> Result<String, CoreError> {
-    let output =
-        Command::new("hyprctl")
-            .args(args)
-            .output()
-            .map_err(|err| CoreError::BackendFailure {
-                backend: "hyprctl",
-                detail: format!("failed to execute hyprctl: {err}"),
-            })?;
+    let output = crate::process::output(
+        Command::new("hyprctl").args(args),
+        std::time::Duration::from_secs(2),
+        MAX_HYPRCTL_OUTPUT_BYTES,
+    )
+    .map_err(|err| CoreError::BackendFailure {
+        backend: "hyprctl",
+        detail: format!("failed to execute hyprctl: {err}"),
+    })?;
 
     if output.stdout.len() > MAX_HYPRCTL_OUTPUT_BYTES {
         return Err(CoreError::CapacityExceeded {
@@ -797,7 +837,6 @@ fn parse_active_filters(output: &str) -> Result<Vec<HyprlandFilterState>, CoreEr
     }
     Ok(filters)
 }
-
 
 fn parse_system_status(output: &str) -> Result<HyprlandSystemState, CoreError> {
     let line = output
@@ -895,8 +934,8 @@ struct RawWindow {
 }
 
 fn parse_focus_history(raw: &str) -> Result<Vec<HyprlandWindow>, CoreError> {
-    let mut windows: Vec<RawWindow> = serde_json::from_str(raw)
-        .map_err(|err| CoreError::BackendFailure {
+    let mut windows: Vec<RawWindow> =
+        serde_json::from_str(raw).map_err(|err| CoreError::BackendFailure {
             backend: "hyprland",
             detail: format!("failed to parse focus history: {err}"),
         })?;
@@ -908,7 +947,10 @@ fn parse_focus_history(raw: &str) -> Result<Vec<HyprlandWindow>, CoreError> {
     }
     windows.retain(|window| window.focus_history_id.is_some_and(|rank| rank >= 0));
     windows.sort_by_key(|window| window.focus_history_id);
-    Ok(windows.into_iter().filter_map(RawWindow::into_window).collect())
+    Ok(windows
+        .into_iter()
+        .filter_map(RawWindow::into_window)
+        .collect())
 }
 
 #[derive(Debug, Deserialize)]
@@ -955,14 +997,22 @@ mod tests {
 
     #[test]
     fn focus_history_uses_compositor_rank_and_ignores_missing_or_negative_ranks() {
-        let windows = parse_focus_history(r#"[
+        let windows = parse_focus_history(
+            r#"[
             {"address":"old","focusHistoryID":5},
             {"address":"unknown"},
             {"address":"recent","focusHistoryID":0},
             {"address":"unused","focusHistoryID":-1}
-        ]"#).unwrap_or_default();
-        assert_eq!(windows.iter().map(|window| window.address.as_str()).collect::<Vec<_>>(),
-            vec!["recent", "old"]);
+        ]"#,
+        )
+        .unwrap_or_default();
+        assert_eq!(
+            windows
+                .iter()
+                .map(|window| window.address.as_str())
+                .collect::<Vec<_>>(),
+            vec!["recent", "old"]
+        );
         assert!(parse_focus_history("invalid").is_err());
     }
 
@@ -1039,9 +1089,8 @@ mod tests {
 
     #[test]
     fn parses_system_status_lines() {
-        let pending = parse_system_status(
-            "lumen-system\t1\t0\tcustom\t0.80 1.20 0.60 0.35\t4200\n",
-        );
+        let pending =
+            parse_system_status("lumen-system\t1\t0\tcustom\t0.80 1.20 0.60 0.35\t4200\n");
         assert!(pending.is_ok());
         let Ok(pending) = pending else {
             return;
@@ -1090,8 +1139,20 @@ mod tests {
     fn rejects_invalid_custom_parameters() {
         let params = FilterParams::default();
         assert!(params.is_valid());
-        assert!(!FilterParams { brightness: 2.0, ..params }.is_valid());
-        assert!(!FilterParams { temperature: f32::NAN, ..params }.is_valid());
+        assert!(
+            !FilterParams {
+                brightness: 2.0,
+                ..params
+            }
+            .is_valid()
+        );
+        assert!(
+            !FilterParams {
+                temperature: f32::NAN,
+                ..params
+            }
+            .is_valid()
+        );
         assert!(parse_filter_params("0.8 1 1 0").is_some());
         assert!(parse_filter_params("0.8 1 1").is_none());
         assert!(parse_filter_params("0.8 1 1 nope").is_none());

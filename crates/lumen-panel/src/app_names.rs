@@ -14,6 +14,7 @@ const MAX_DESKTOP_ENTRIES: usize = 4096;
 /// Maximum directory depth below an `applications` directory.
 const MAX_DIR_DEPTH: usize = 2;
 
+#[derive(Clone)]
 struct DesktopEntry {
     id: String,
     wm_class: String,
@@ -22,8 +23,9 @@ struct DesktopEntry {
 }
 
 /// Cached app-id resolver backed by `.desktop` files.
+#[derive(Clone)]
 pub struct AppNames {
-    entries: Vec<DesktopEntry>,
+    entries: std::sync::Arc<Vec<DesktopEntry>>,
     cache: HashMap<String, Option<String>>,
     icon_cache: HashMap<String, Option<PathBuf>>,
 }
@@ -39,7 +41,7 @@ impl AppNames {
             }
         }
         Self {
-            entries,
+            entries: entries.into(),
             cache: HashMap::new(),
             icon_cache: HashMap::new(),
         }
@@ -51,9 +53,7 @@ impl AppNames {
             return String::new();
         }
         if let Some(cached) = self.cache.get(app_id) {
-            return cached
-                .clone()
-                .unwrap_or_else(|| fallback_name(app_id));
+            return cached.clone().unwrap_or_else(|| fallback_name(app_id));
         }
 
         let needle = app_id.to_ascii_lowercase();
@@ -243,7 +243,8 @@ fn find_icon_recursive(
         }
         let path = entry.path();
         if path.is_dir() {
-            if let Some(found) = find_icon_recursive(&path, name, depth.saturating_add(1), visited) {
+            if let Some(found) = find_icon_recursive(&path, name, depth.saturating_add(1), visited)
+            {
                 return Some(found);
             }
             continue;
@@ -280,8 +281,7 @@ fn scan_dir(dir: &Path, depth: usize, entries: &mut Vec<DesktopEntry>) {
             scan_dir(&path, depth.saturating_add(1), entries);
             continue;
         }
-        if !path.is_file() || path.extension().and_then(|ext| ext.to_str()) != Some("desktop")
-        {
+        if !path.is_file() || path.extension().and_then(|ext| ext.to_str()) != Some("desktop") {
             continue;
         }
         if let Some(entry) = load_entry(&path) {
@@ -292,10 +292,7 @@ fn scan_dir(dir: &Path, depth: usize, entries: &mut Vec<DesktopEntry>) {
 
 fn load_entry(path: &Path) -> Option<DesktopEntry> {
     let content = fs::read_to_string(path).ok()?;
-    let id = path
-        .file_stem()?
-        .to_string_lossy()
-        .to_ascii_lowercase();
+    let id = path.file_stem()?.to_string_lossy().to_ascii_lowercase();
     let mut name = None;
     let mut localized_name = None;
     let mut icon = None;
@@ -391,12 +388,15 @@ mod tests {
                     name: "Ghostty".to_owned(),
                     icon: Some("com.mitchellh.ghostty".to_owned()),
                 },
-            ],
+            ]
+            .into(),
             cache: HashMap::new(),
             icon_cache: HashMap::new(),
         };
         assert_eq!(
-            names.find("org.signal.signal").map(|entry| entry.name.as_str()),
+            names
+                .find("org.signal.signal")
+                .map(|entry| entry.name.as_str()),
             Some("Signal")
         );
         assert_eq!(
@@ -404,10 +404,10 @@ mod tests {
             Some("Signal")
         );
         assert_eq!(
-            names.find("com.mitchell.ghostty").map(|entry| entry.name.as_str()),
+            names
+                .find("com.mitchell.ghostty")
+                .map(|entry| entry.name.as_str()),
             Some("Ghostty")
         );
     }
 }
-
-

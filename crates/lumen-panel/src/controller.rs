@@ -59,6 +59,7 @@ impl PresetTab {
 }
 
 /// One trial currently shown in the panel.
+#[derive(Clone)]
 pub struct PendingTrial {
     pub target: TrialTarget,
     pub label: String,
@@ -81,8 +82,9 @@ impl PendingTrial {
 }
 
 /// Panel state and backend actions.
+#[derive(Clone)]
 pub struct PanelState {
-    backend: Box<dyn FilterBackend>,
+    backend: std::sync::Arc<dyn FilterBackend>,
     app_names: AppNames,
     windows: Vec<WindowEntry>,
     active_address: Option<String>,
@@ -92,6 +94,8 @@ pub struct PanelState {
     screen_shader: Result<Option<HyprlandScreenShader>, CoreError>,
     presets: Vec<String>,
     user_presets: Vec<UserPreset>,
+    preset_load_error: Option<String>,
+    preset_dialog_params: Option<FilterParams>,
     preset_tab: PresetTab,
     selected_preset: Option<String>,
     preset_dialog_open: bool,
@@ -112,6 +116,7 @@ pub struct PanelState {
     last_param_change: Instant,
     last_param_update: Instant,
     last_refresh: Instant,
+    last_system_poll: Instant,
 }
 
 impl PanelState {
@@ -123,7 +128,7 @@ impl PanelState {
             Err(err) => (Vec::new(), Some(err)),
         };
         let mut state = Self {
-            backend,
+            backend: backend.into(),
             app_names: AppNames::new(),
             windows: Vec::new(),
             active_address: initial_active.clone(),
@@ -139,6 +144,8 @@ impl PanelState {
             screen_shader: Ok(None),
             presets: Vec::new(),
             user_presets,
+            preset_load_error: presets_error.as_ref().map(ToString::to_string),
+            preset_dialog_params: None,
             preset_tab: PresetTab::BuiltIn,
             selected_preset: None,
             preset_dialog_open: false,
@@ -159,6 +166,7 @@ impl PanelState {
             last_param_change: Instant::now(),
             last_param_update: Instant::now(),
             last_refresh: Instant::now(),
+            last_system_poll: Instant::now(),
         };
         state.refresh_all();
         if let Some(err) = presets_error {
@@ -367,7 +375,9 @@ impl PanelState {
 
     /// Last error, if any.
     pub fn error(&self) -> Option<&str> {
-        self.error.as_ref().map(|error| error.render(self.language()))
+        self.error
+            .as_ref()
+            .map(|error| error.render(self.language()))
     }
 
     pub const fn language(&self) -> Language {
@@ -394,12 +404,14 @@ impl PanelState {
         self.preset_delete_target = None;
         self.preset_delete_error = None;
         self.preset_dialog_error = None;
+        self.preset_dialog_params = Some(self.custom_params);
         self.preset_dialog_open = true;
     }
 
     /// Closes the save-preset dialog without saving.
     pub fn cancel_preset_dialog(&mut self) {
         self.preset_dialog_open = false;
+        self.preset_dialog_params = None;
         self.preset_dialog_error = None;
     }
 
@@ -407,7 +419,16 @@ impl PanelState {
     ///
     /// Saving never applies or confirms a filter: it only adds a library entry.
     pub fn save_user_preset(&mut self, name: &str) {
-        let preset = match presets::add(&self.user_presets, name, self.custom_params) {
+        if let Some(detail) = &self.preset_load_error {
+            self.preset_dialog_error = Some(Notice::translated(|language| {
+                language.format("Could not save presets: {0}", &[detail])
+            }));
+            return;
+        }
+        let Some(params) = self.preset_dialog_params else {
+            return;
+        };
+        let preset = match presets::add(&self.user_presets, name, params) {
             Ok(preset) => preset,
             Err(err) => {
                 self.preset_dialog_error = Some(validation_notice(err));
@@ -429,9 +450,8 @@ impl PanelState {
         self.selected_preset = Some(preset.id);
         self.preset_dialog_open = false;
         self.preset_dialog_error = None;
-        self.status = Notice::translated(|language| {
-            language.format("Preset {0} saved.", &[&preset.name])
-        });
+        self.status =
+            Notice::translated(|language| language.format("Preset {0} saved.", &[&preset.name]));
     }
 
     /// Opens the delete confirmation for a saved preset.
@@ -483,9 +503,8 @@ impl PanelState {
         if self.selected_preset.as_deref() == Some(target.as_str()) {
             self.selected_preset = Some(CUSTOM_PRESET.to_owned());
         }
-        self.status = Notice::translated(|language| {
-            language.format("Preset {0} deleted.", &[&saved.name])
-        });
+        self.status =
+            Notice::translated(|language| language.format("Preset {0} deleted.", &[&saved.name]));
     }
 
     /// True while the delete confirmation is open.
@@ -501,8 +520,7 @@ impl PanelState {
         let Some(saved) = self.user_presets.iter().find(|preset| preset.id == target) else {
             return String::new();
         };
-        self.language
-            .format("Delete \"{0}\"?", &[&saved.name])
+        self.language.format("Delete \"{0}\"?", &[&saved.name])
     }
 
     /// Extra explanation in the delete confirmation.
@@ -562,11 +580,7 @@ impl PanelState {
     /// When the plugin reports `custom`, a saved preset with the same rounded
     /// parameters is shown by its own name.
     pub fn preset_display(&self, preset: &str, params: Option<FilterParams>) -> String {
-        if let Some(saved) = self
-            .user_presets
-            .iter()
-            .find(|saved| saved.id == preset)
-        {
+        if let Some(saved) = self.user_presets.iter().find(|saved| saved.id == preset) {
             return saved.name.clone();
         }
         if preset == CUSTOM_PRESET
@@ -580,7 +594,7 @@ impl PanelState {
 
     /// Human-readable summary of the values that would be saved.
     pub fn preset_values_summary(&self) -> String {
-        let params = self.custom_params;
+        let params = self.preset_dialog_params.unwrap_or(self.custom_params);
         let language = self.language();
         let brightness = format!("{}%", (params.brightness * 100.0).round() as i32);
         let warmth = language.decimal(format!("{:+.2}", params.temperature));
@@ -692,7 +706,11 @@ impl PanelState {
         }
 
         if self.system_selected {
-            let index = if delta < 0 { visible.len().saturating_sub(1) } else { 0 };
+            let index = if delta < 0 {
+                visible.len().saturating_sub(1)
+            } else {
+                0
+            };
             let address = visible[index].address.clone();
             self.select_window(&address);
             return;
@@ -808,7 +826,8 @@ impl PanelState {
         self.params_dirty = false;
         self.trial_restart_pending = false;
 
-        if !self.system_selected && self.custom_active()
+        if !self.system_selected
+            && self.custom_active()
             && let Some(address) = self.selected_address.clone()
         {
             self.remove_filter(&address);
@@ -833,13 +852,14 @@ impl PanelState {
         let target_system = matches!(pending.target, TrialTarget::System);
         let params = match &pending.target {
             TrialTarget::System => self.system.params,
-            TrialTarget::Window(address) => self.filter_for(address).and_then(|filter| filter.params),
+            TrialTarget::Window(address) => {
+                self.filter_for(address).and_then(|filter| filter.params)
+            }
         };
         let display = self.preset_display(&pending.preset, params);
-        let result = if target_system {
-            self.backend.confirm_system()
-        } else {
-            self.backend.confirm()
+        let result = match &pending.target {
+            TrialTarget::System => self.backend.confirm_system(),
+            TrialTarget::Window(address) => self.backend.confirm(address),
         };
         match result {
             Ok(()) => {
@@ -848,9 +868,7 @@ impl PanelState {
                 } else {
                     "Filter {0} kept."
                 };
-                self.status = Notice::translated(|language| {
-                    language.format(message, &[&display])
-                });
+                self.status = Notice::translated(|language| language.format(message, &[&display]));
             }
             Err(err) => self.set_error("Could not keep filter", err),
         }
@@ -894,11 +912,9 @@ impl PanelState {
     pub fn remove_filter(&mut self, address: &str) {
         match self.backend.clear(Some(address)) {
             Ok(()) => {
-                if self
-                    .pending
-                    .as_ref()
-                    .is_some_and(|pending| pending.target == TrialTarget::Window(address.to_owned()))
-                {
+                if self.pending.as_ref().is_some_and(|pending| {
+                    pending.target == TrialTarget::Window(address.to_owned())
+                }) {
                     self.pending = None;
                     self.params_dirty = false;
                     self.trial_restart_pending = false;
@@ -1028,10 +1044,12 @@ impl PanelState {
             .pending
             .as_ref()
             .is_some_and(|pending| pending.target == TrialTarget::System)
+            && self.last_system_poll.elapsed() >= Duration::from_millis(250)
         {
             // Only the plugin expires system trials. Repaint the full UI when
             // a rollback or an external action removes the pending trial.
             refresh |= self.refresh_system();
+            self.last_system_poll = Instant::now();
             refresh |= self.pending.is_none();
         }
         if self.pending.is_some() {
@@ -1101,16 +1119,18 @@ impl PanelState {
                 }
                 if let Some(active) = active.as_ref()
                     && !is_panel_window(active)
-                    && self.windows.iter().any(|window| window.address == active.address)
+                    && self
+                        .windows
+                        .iter()
+                        .any(|window| window.address == active.address)
                 {
                     self.active_address = Some(active.address.clone());
                 }
 
                 if self.active_address.is_none() {
-                    self.active_address = self
-                        .initial_active
-                        .clone()
-                        .filter(|address| self.windows.iter().any(|window| &window.address == address));
+                    self.active_address = self.initial_active.clone().filter(|address| {
+                        self.windows.iter().any(|window| &window.address == address)
+                    });
                 }
 
                 let selected_is_valid = self.system_selected
@@ -1277,18 +1297,20 @@ impl PanelState {
             preset: preset.to_owned(),
             deadline,
         });
-        self.status = Notice::translated(|language| {
-            language.format("Testing {0} system-wide.", &[&display])
-        });
+        self.status =
+            Notice::translated(|language| language.format("Testing {0} system-wide.", &[&display]));
     }
 
     fn cancel_window_trial_except(&mut self, address: &str) {
-        let target = self.pending.as_ref().and_then(|pending| match &pending.target {
-            TrialTarget::Window(pending_address) if pending_address != address => {
-                Some(pending_address.clone())
-            }
-            _ => None,
-        });
+        let target = self
+            .pending
+            .as_ref()
+            .and_then(|pending| match &pending.target {
+                TrialTarget::Window(pending_address) if pending_address != address => {
+                    Some(pending_address.clone())
+                }
+                _ => None,
+            });
         if let Some(address) = target {
             let _ = self.backend.clear(Some(&address));
             self.pending = None;
@@ -1298,10 +1320,13 @@ impl PanelState {
     }
 
     fn cancel_window_trial(&mut self) {
-        let target = self.pending.as_ref().and_then(|pending| match &pending.target {
-            TrialTarget::Window(address) => Some(address.clone()),
-            TrialTarget::System => None,
-        });
+        let target = self
+            .pending
+            .as_ref()
+            .and_then(|pending| match &pending.target {
+                TrialTarget::Window(address) => Some(address.clone()),
+                TrialTarget::System => None,
+            });
         if let Some(address) = target {
             let _ = self.backend.clear(Some(&address));
             self.pending = None;
@@ -1372,7 +1397,8 @@ impl PanelState {
                 } else {
                     0
                 };
-                self.backend.update_system(self.custom_params, trial_seconds)
+                self.backend
+                    .update_system(self.custom_params, trial_seconds)
             } else {
                 self.backend
                     .apply_system(CUSTOM_PRESET, self.custom_params, TRIAL_SECONDS)
@@ -1407,7 +1433,10 @@ impl PanelState {
             .is_some_and(|filter| filter.preset == CUSTOM_PRESET);
 
         if active_custom {
-            let result = if restart_trial {
+            let new_trial = !self.pending.as_ref().is_some_and(|pending| {
+                pending.target == TrialTarget::Window(window.address.clone())
+            });
+            let result = if restart_trial || new_trial {
                 self.backend
                     .update_custom(&window.address, self.custom_params, TRIAL_SECONDS)
             } else {
@@ -1416,9 +1445,12 @@ impl PanelState {
             };
             match result {
                 Ok(()) => {
+                    if new_trial {
+                        self.begin_window_trial(&window, CUSTOM_PRESET, self.custom_params);
+                    }
                     if restart_trial {
                         self.trial_restart_pending = false;
-                        self.reset_pending_deadline(&TrialTarget::Window(window.address.clone()));
+                        self.begin_window_trial(&window, CUSTOM_PRESET, self.custom_params);
                     }
                 }
                 Err(_) => {
@@ -1452,7 +1484,11 @@ impl PanelState {
     }
 
     fn reset_pending_deadline(&mut self, target: &TrialTarget) {
-        if let Some(pending) = self.pending.as_mut().filter(|pending| pending.target == *target) {
+        if let Some(pending) = self
+            .pending
+            .as_mut()
+            .filter(|pending| pending.target == *target)
+        {
             pending.deadline = Instant::now()
                 .checked_add(Duration::from_secs(TRIAL_SECONDS))
                 .unwrap_or_else(Instant::now);
@@ -1489,9 +1525,7 @@ fn validation_notice(error: PresetError) -> Notice {
 fn is_panel_window(window: &WindowEntry) -> bool {
     window.class.eq_ignore_ascii_case("lumen-panel")
         || window.class.eq_ignore_ascii_case("Lumen")
-        || window
-            .title
-            .contains("Lumen — filtri per finestra")
+        || window.title.contains("Lumen — filtri per finestra")
         || window.title.contains("Lumen — window filters")
 }
 

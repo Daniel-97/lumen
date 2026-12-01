@@ -26,8 +26,6 @@ mod generated_ui {
 
 pub use generated_ui::*;
 
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::mpsc;
 
 use backend::{FilterBackend, HyprlandBackend};
@@ -55,19 +53,29 @@ fn main() -> Result<(), slint::PlatformError> {
     if instance::notify_existing(&request) {
         return Ok(());
     }
+    let _instance_lock = match lumen_linux::runtime::lock("panel.lock") {
+        Ok(lock) => lock,
+        Err(err) => {
+            // The first instance may still be starting; never unlink its socket.
+            eprintln!("lumen-panel: cannot own panel instance: {err}");
+            return Ok(());
+        }
+    };
+    if instance::notify_existing(&request) {
+        return Ok(());
+    }
 
     let ui = MainWindow::new()?;
     let _ = slint::set_xdg_app_id("lumen-panel");
-    let state = Rc::new(RefCell::new(controller::PanelState::new(
-        backend, initial_active,
-    )));
+    let mut state = controller::PanelState::new(backend, initial_active);
 
     let (show_sender, show_requested) = mpsc::channel();
     if let Err(err) = instance::start_listener(show_sender) {
-        state.borrow_mut().note_error("Single-instance socket", err);
+        state.note_error("Single-instance socket", err);
     }
 
-    let _runtime = ui_bridge::bind(&ui, Rc::clone(&state), show_requested);
+    let _runtime = ui_bridge::bind(&ui, state, show_requested)
+        .map_err(|err| slint::PlatformError::Other(err.to_string()))?;
     let weak = ui.as_weak();
     slint::Timer::single_shot(std::time::Duration::ZERO, move || {
         if let Some(ui) = weak.upgrade() {
@@ -75,7 +83,9 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     let result = ui.run();
-    let _ = std::fs::remove_file(instance::socket_path());
+    if let Ok(path) = instance::socket_path() {
+        let _ = std::fs::remove_file(path);
+    }
     result
 }
 

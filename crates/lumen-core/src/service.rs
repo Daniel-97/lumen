@@ -32,6 +32,7 @@ pub struct LumenService<E, B, G, O> {
     gamma: G,
     overlay: O,
     baselines: RefCell<Vec<(DisplayId, Permille)>>,
+    states: RefCell<Vec<(DisplayId, DisplayRenderState)>>,
 }
 
 impl<E, B, G, O> LumenService<E, B, G, O>
@@ -49,6 +50,7 @@ where
             gamma,
             overlay,
             baselines: RefCell::new(Vec::new()),
+            states: RefCell::new(Vec::new()),
         }
     }
 
@@ -97,25 +99,52 @@ where
     }
 
     /// Applies the requested [`DisplayRenderState`] to a single display with graceful fallback.
+    pub fn current_state(&self, id: &DisplayId) -> Result<DisplayRenderState, CoreError> {
+        if let Some((_, state)) = self.states.borrow().iter().find(|(key, _)| key == id) {
+            return Ok(*state);
+        }
+        let displays = self.list_displays()?;
+        let descriptor = displays
+            .iter()
+            .find(|display| &display.id == id)
+            .ok_or_else(|| CoreError::DisplayNotFound {
+                id: id.as_str().to_owned(),
+            })?;
+        let brightness = if descriptor.supports_hardware_brightness {
+            UnifiedBrightness::new_clamped(self.brightness.read_brightness(id)?.as_u16() as i16)
+        } else {
+            UnifiedBrightness::FULL
+        };
+        Ok(DisplayRenderState {
+            brightness,
+            ..DisplayRenderState::default()
+        })
+    }
+
+    /// Applies a state, restoring the hardware value if software application fails.
     pub fn apply_display_state(
         &self,
         id: &DisplayId,
         state: &DisplayRenderState,
     ) -> Result<AppliedOutcome, CoreError> {
         let displays = self.list_displays()?;
-        let descriptor = displays
-            .iter()
-            .find(|d| &d.id == id)
-            .ok_or_else(|| CoreError::DisplayNotFound {
-                id: id.as_str().to_owned(),
-            })?;
+        let descriptor =
+            displays
+                .iter()
+                .find(|d| &d.id == id)
+                .ok_or_else(|| CoreError::DisplayNotFound {
+                    id: id.as_str().to_owned(),
+                })?;
 
         let plan = plan_unified_dimming(state.brightness, descriptor.supports_hardware_brightness);
 
         let mut hardware_applied = false;
+        let mut previous_hardware = None;
         if descriptor.supports_hardware_brightness {
+            previous_hardware = Some(self.brightness.read_brightness(id)?);
             self.record_baseline_if_absent(id);
-            self.brightness.write_brightness(id, plan.hardware_permille)?;
+            self.brightness
+                .write_brightness(id, plan.hardware_permille)?;
             hardware_applied = true;
         }
 
@@ -129,20 +158,43 @@ where
         let mut gamma_applied = false;
         let mut overlay_applied = false;
 
-        match self.gamma.apply_gamma_lut(id, &lut) {
+        let software_result = match self.gamma.apply_gamma_lut(id, &lut) {
             Ok(()) => {
                 gamma_applied = true;
+                Ok(())
             }
             Err(CoreError::Unsupported { .. }) => {
                 let tint = kelvin_to_rgb_permille(state.temperature);
                 self.overlay
-                    .set_overlay_dimming(id, plan.software_dimming_permille, tint)?;
-                overlay_applied = true;
+                    .set_overlay_dimming(id, plan.software_dimming_permille, tint)
+                    .map(|()| {
+                        overlay_applied = true;
+                    })
             }
-            Err(err) => return Err(err),
+            Err(err) => Err(err),
+        };
+        if let Err(err) = software_result {
+            if let Some(previous) = previous_hardware
+                && let Err(rollback) = self.brightness.write_brightness(id, previous)
+            {
+                return Err(CoreError::BackendFailure {
+                    backend: "rollback",
+                    detail: format!("{err}; restoring hardware also failed: {rollback}"),
+                });
+            }
+            return Err(err);
         }
 
         assert!(gamma_applied || overlay_applied);
+        let mut states = self.states.borrow_mut();
+        if let Some((_, stored)) = states.iter_mut().find(|(key, _)| key == id) {
+            *stored = *state;
+        } else {
+            states.retain(|(key, _)| displays.iter().any(|display| &display.id == key));
+            if states.len() < MAX_DISPLAYS {
+                states.push((id.clone(), *state));
+            }
+        }
 
         Ok(AppliedOutcome {
             plan,
@@ -155,7 +207,9 @@ where
     /// Restores a display to its captured baseline hardware brightness and neutral color/gamma.
     pub fn reset_display(&self, id: &DisplayId) -> Result<AppliedOutcome, CoreError> {
         let brightness = match self.baseline_for(id) {
-            Some(initial) => UnifiedBrightness::new_clamped(i16::try_from(initial.as_u16()).unwrap_or(1000)),
+            Some(initial) => {
+                UnifiedBrightness::new_clamped(i16::try_from(initial.as_u16()).unwrap_or(1000))
+            }
             None => UnifiedBrightness::FULL,
         };
         let state = DisplayRenderState {
@@ -175,10 +229,13 @@ where
             .iter()
             .map(|(id, _)| id.clone())
             .collect();
+        let mut first_error = None;
         for id in &ids {
-            self.reset_display(id)?;
+            if let Err(err) = self.reset_display(id) {
+                first_error.get_or_insert(err);
+            }
         }
-        Ok(())
+        first_error.map_or(Ok(()), Err)
     }
 }
 
@@ -208,6 +265,49 @@ mod tests {
     }
 
     struct UnsupportedGamma;
+    struct BrokenGamma;
+    impl GammaOutputPort for BrokenGamma {
+        fn apply_gamma_lut(&self, _: &DisplayId, _: &GammaLut256) -> Result<(), CoreError> {
+            Err(CoreError::BackendFailure {
+                backend: "test",
+                detail: "gamma failed".to_owned(),
+            })
+        }
+        fn reset_gamma_lut(&self, _: &DisplayId) -> Result<(), CoreError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn software_failure_restores_hardware_and_does_not_store_failed_state() {
+        let id = DisplayId::try_new("eDP-1").unwrap_or_else(|_| unreachable!());
+        let service = LumenService::new(
+            FakeEnumerator(vec![DisplayDescriptor {
+                id: id.clone(),
+                label: "test".to_owned(),
+                kind: DisplayKind::InternalPanel,
+                supports_hardware_brightness: true,
+            }]),
+            FakeBrightness(RefCell::new(Some(Permille::new_clamped(700)))),
+            BrokenGamma,
+            FakeOverlay(RefCell::new(None)),
+        );
+        assert!(
+            service
+                .apply_display_state(&id, &VisualPreset::UltraDark.to_state())
+                .is_err()
+        );
+        assert_eq!(
+            service.brightness.read_brightness(&id),
+            Ok(Permille::new_clamped(700))
+        );
+        assert_eq!(
+            service
+                .current_state(&id)
+                .map(|state| state.brightness.as_i16()),
+            Ok(700)
+        );
+    }
     impl GammaOutputPort for UnsupportedGamma {
         fn apply_gamma_lut(&self, _id: &DisplayId, _lut: &GammaLut256) -> Result<(), CoreError> {
             Err(CoreError::Unsupported {
@@ -257,7 +357,10 @@ mod tests {
             assert!(!applied.gamma_applied);
             assert!(applied.overlay_applied);
             assert_eq!(applied.plan.hardware_permille, Permille::ZERO);
-            assert_eq!(applied.plan.software_dimming_permille, Permille::new_clamped(600));
+            assert_eq!(
+                applied.plan.software_dimming_permille,
+                Permille::new_clamped(600)
+            );
         }
 
         // Verify neutral state also succeeds cleanly.

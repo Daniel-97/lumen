@@ -52,11 +52,7 @@ pub fn list_presets() -> Result<(), CoreError> {
 }
 
 /// Applies `preset` to the matching Hyprland window with a CLI-side trial.
-pub fn apply(
-    query: &str,
-    preset: &str,
-    trial_seconds: Option<u64>,
-) -> Result<(), CoreError> {
+pub fn apply(query: &str, preset: &str, trial_seconds: Option<u64>) -> Result<(), CoreError> {
     let controller = HyprlandController::new();
     let window = controller.find_window(query)?;
     println!("Selected window: {} ({})", window.label(), window.address);
@@ -67,7 +63,7 @@ pub fn apply(
     println!("Filter '{preset}' applied to {}.", window.label());
 
     let Some(trial) = trial else {
-        controller.confirm_filter()?;
+        controller.confirm_window_filter(&window.address)?;
         println!("Filter applied without trial (explicit consent).");
         return Ok(());
     };
@@ -82,7 +78,7 @@ pub fn apply(
 
         match trial.outcome() {
             TrialOutcome::Confirmed => {
-                controller.confirm_filter()?;
+                controller.confirm_window_filter(&window.address)?;
                 println!(
                     "Filter kept on {}. Use `lumen-cli hyprland-clear` to remove it.",
                     window.label()

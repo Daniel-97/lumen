@@ -224,10 +224,12 @@ class CLumenTransformer : public Render::IWindowTransformer {
     // it near expiry so a long slider drag never removes the filter visibly.
     void updateParams(const SFilterParams& params, int trialSeconds) {
         m_params = params;
+        if (trialSeconds > 0) {
+            m_confirmed = false;
+            startTrial(trialSeconds);
+        }
         if (!m_confirmed) {
-            if (trialSeconds > 0) {
-                startTrial(trialSeconds);
-            } else if (m_expiryTimer && m_expiryTimer->armed() && m_expiryTimer->leftUs() < TRIAL_KEEPALIVE_US) {
+            if (trialSeconds <= 0 && m_expiryTimer && m_expiryTimer->armed() && m_expiryTimer->leftUs() < TRIAL_KEEPALIVE_US) {
                 startTrial(m_trialSeconds);
             }
         }
@@ -303,6 +305,9 @@ class CLumenTransformer : public Render::IWindowTransformer {
 // of direct scanout while the global filter needs the final composition pass.
 class CLumenDirectScanoutBlocker : public Render::IWindowTransformer {
   public:
+    bool allocatesOutputBuffer() const override {
+        return false;
+    }
     Render::SWindowTransformBuffer transform(Render::CRenderContext&, const Render::SWindowTransformBuffer& in, const Render::SWindowTransformContext&) override {
         return in;
     }
@@ -447,6 +452,7 @@ struct SSystemState {
 
 SSystemState        g_system;
 CHyprSignalListener g_systemRenderListener;
+CHyprSignalListener g_scanoutListener;
 uint64_t            g_systemStageCount = 0;
 std::string         g_systemDebug      = "init";
 
@@ -898,6 +904,14 @@ IPC::Socket1::SResponse handleLumen(const IPC::Socket1::SRequest& request) {
     }
 
     if (ACTION == "confirm") {
+        if (tokens.size() >= 3) {
+            const auto WINDOW = findWindow(tokens[2]);
+            auto* transformer = WINDOW ? WINDOW->effects().transformers()->get<CLumenTransformer>() : nullptr;
+            if (!transformer || !transformer->active())
+                return IPC::Socket1::SResponse("lumen: no active filter for window\n");
+            transformer->confirm();
+            return IPC::Socket1::SResponse("lumen: confirmed\n");
+        }
         for (const auto& window : g_filteredWindows) {
             if (const auto WINDOW = window.lock()) {
                 if (auto* transformer = WINDOW->effects().transformers()->get<CLumenTransformer>())
@@ -1034,6 +1048,10 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         else if (event.stage == RENDER_POST)
             systemEndScreenPass();
     });
+    // preChecks runs after solitary selection but before the direct-scanout early return.
+    g_scanoutListener = Event::bus()->m_events.render.preChecks.listen([](PHLMONITOR) {
+        systemSyncScanoutBlockers();
+    });
 
     return PLUGIN_DESCRIPTION_INFO{"lumen-hyprland", "Per-window visual filters", "dan", "0.1"};
 }
@@ -1042,6 +1060,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     // Stop callbacks before tearing down state: a render stage must never run
     // against a partially unloaded plugin.
     g_systemRenderListener.reset();
+    g_scanoutListener.reset();
     systemEndScreenPass();
     g_systemScanoutBlocked = false;
     systemRemoveScanoutBlockers();

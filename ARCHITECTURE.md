@@ -27,6 +27,12 @@ Porting concettuale di Lumen su **Linux Wayland**, compatibile al 100% con quals
 - L'utente conferma con **Invio** nel terminale oppure eseguendo `lumen-cli confirm`; se non conferma, la configurazione viene ripristinata automaticamente.
 - `--no-trial` applica subito ed è riservato a un consenso esplicito (script o test controllati).
 - Il plugin Hyprland ha un proprio timer di trial: se la CLI viene terminata, il filtro si disattiva comunque da solo.
+- I trial di luminosità sono posseduti dal **daemon**, non dal processo CLI:
+  se il client muore, la scadenza e il ripristino continuano. Senza daemon un
+  trial hardware viene rifiutato prima di cambiare lo schermo.
+- La conferma avviene su un socket privato in `$XDG_RUNTIME_DIR/lumen`, mai
+  tramite PID o file condivisi in `/tmp`. Un solo trial può essere attivo per
+  volta; `lumen-cli confirm` conferma quello corrente.
 
 ## Struttura a Fasi
 1. **Milestone 1 (Completata):** Core puro + Controllo unificato luminosità hardware (`sysfs`/`logind` + `DDC/CI`) + Pianificatore Ultra-Dimming + Matematica Temperatura Colore / LUT / Shadow Boost.

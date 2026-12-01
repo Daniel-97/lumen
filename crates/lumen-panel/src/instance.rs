@@ -19,14 +19,15 @@ pub struct ShowRequest {
 }
 
 /// Runtime socket used by `lumen-panel`.
-pub fn socket_path() -> PathBuf {
-    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_owned());
-    PathBuf::from(runtime).join("lumen-panel.sock")
+pub fn socket_path() -> std::io::Result<PathBuf> {
+    Ok(lumen_linux::runtime::directory()?.join("panel.sock"))
 }
 
 /// Sends `command` to an existing instance. Returns true on success.
 pub fn notify_existing(request: &ShowRequest) -> bool {
-    let path = socket_path();
+    let Ok(path) = socket_path() else {
+        return false;
+    };
     let Ok(mut stream) = UnixStream::connect(&path) else {
         return false;
     };
@@ -42,7 +43,7 @@ pub fn notify_existing(request: &ShowRequest) -> bool {
 
 /// Binds the single-instance socket and forwards show requests.
 pub fn start_listener(show_requested: Sender<ShowRequest>) -> Result<(), std::io::Error> {
-    let path = socket_path();
+    let path = socket_path()?;
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path)?;
     let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));

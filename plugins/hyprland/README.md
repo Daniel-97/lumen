@@ -76,7 +76,7 @@ Non serve modificare la CLI Rust: `hyprctl lumen presets` espone la lista e
 ```text
 hyprctl lumen set <selector> <preset> [trial_seconds] [b c s t]
 hyprctl lumen params <selector> <b> <c> <s> <t> [trial_seconds]
-hyprctl lumen confirm
+hyprctl lumen confirm [selector]
 hyprctl lumen clear [selector]
 hyprctl lumen list
 hyprctl lumen system status
@@ -92,6 +92,8 @@ hyprctl lumen system toggle [trial_seconds]
 ```
 
 - `selector`: `active`, indirizzo Hyprland (`0x...`), `class` o `title`.
+  `confirm <selector>` approva solo quella finestra; senza selettore approva
+  tutti i filtri, come prima.
 - `preset`: la lista corrente si ottiene con `hyprctl lumen presets` (oggi:
   `neutral`, `night`, `ultradark`, `ereader`, `shadow`, `invert`, `crt`,
   `comic`, `custom`).

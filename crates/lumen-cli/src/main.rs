@@ -1,5 +1,6 @@
 //! CLI & persistent Wayland daemon entrypoint for Lumen.
 
+mod brightness_trials;
 mod cinema;
 mod failsafe;
 mod hyprland;
@@ -12,6 +13,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use failsafe::{DEFAULT_TRIAL_SECONDS, MAX_TRIAL_SECONDS, MIN_TRIAL_SECONDS, Trial, TrialOutcome};
 use lumen_core::ports::{BrightnessControlPort, GammaOutputPort, OverlayLumenPort};
 use lumen_core::service::LumenService;
 use lumen_core::types::{
@@ -19,7 +21,6 @@ use lumen_core::types::{
 };
 use lumen_gpu::cinema::CinemaPreset;
 use lumen_linux::composite::CompositePlatformAdapter;
-use failsafe::{DEFAULT_TRIAL_SECONDS, MAX_TRIAL_SECONDS, MIN_TRIAL_SECONDS, Trial, TrialOutcome};
 use lumen_linux::compositor::probe_wayland_session;
 use lumen_linux::ddc::DdcUtilAdapter;
 use lumen_linux::stubs::{PendingWaylandGammaAdapter, PendingWaylandOverlayAdapter};
@@ -133,7 +134,10 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         }
         "preset" => {
             if args.len() < 4 {
-                return Err("usage: lumen-cli preset <display_id> <neutral|night|ultradark|ereader|shadow>".to_owned());
+                return Err(
+                    "usage: lumen-cli preset <display_id> <neutral|night|ultradark|ereader|shadow>"
+                        .to_owned(),
+                );
             }
             let preset = parse_preset_name(&args[3])?;
             Ok(CliCommand::Preset {
@@ -219,9 +223,7 @@ fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         }
         "cinema-live" => {
             if args.len() < 4 {
-                return Err(
-                    "usage: lumen-cli cinema-live <query> <preset>".to_owned(),
-                );
+                return Err("usage: lumen-cli cinema-live <query> <preset>".to_owned());
             }
             let preset = parse_cinema_preset(&args[3])?;
             Ok(CliCommand::CinemaLive {
@@ -352,20 +354,23 @@ fn print_usage() {
          \n\
          Display-changing commands run a {DEFAULT_TRIAL_SECONDS}s trial by default.\n\
          Press Enter or run `lumen-cli confirm` to keep the change; otherwise it is reverted.\n\
+         Brightness trials need a running `lumen-cli daemon` and survive a crashed client.\n\
          Use --no-trial to apply immediately (explicit consent)."
     );
 }
 
-pub(crate) fn runtime_base_dir() -> PathBuf {
-    let runtime_dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_owned());
-    PathBuf::from(runtime_dir)
+pub(crate) fn runtime_base_dir() -> Result<PathBuf, CoreError> {
+    lumen_linux::runtime::directory().map_err(|err| CoreError::BackendFailure {
+        backend: "runtime",
+        detail: err.to_string(),
+    })
 }
 
-fn ipc_socket_path() -> PathBuf {
-    runtime_base_dir().join("lumen.sock")
+fn ipc_socket_path() -> Result<PathBuf, CoreError> {
+    Ok(runtime_base_dir()?.join("lumen.sock"))
 }
 
-fn baseline_file_path(id: &DisplayId) -> PathBuf {
+fn baseline_file_path(id: &DisplayId) -> Result<PathBuf, CoreError> {
     let safe_name: String = id
         .as_str()
         .chars()
@@ -377,7 +382,7 @@ fn baseline_file_path(id: &DisplayId) -> PathBuf {
             }
         })
         .collect();
-    runtime_base_dir().join(format!("lumen-baseline-{safe_name}"))
+    Ok(runtime_base_dir()?.join(format!("lumen-baseline-{safe_name}")))
 }
 
 #[allow(unsafe_code)]
@@ -474,8 +479,18 @@ fn run_probe() -> Result<(), CoreError> {
 }
 
 fn run_daemon() -> Result<(), CoreError> {
+    let _lock =
+        lumen_linux::runtime::lock("daemon.lock").map_err(|err| CoreError::BackendFailure {
+            backend: "daemon",
+            detail: format!("another daemon is running or runtime is unavailable: {err}"),
+        })?;
+    let _hardware_lock =
+        lumen_linux::runtime::lock("hardware.lock").map_err(|err| CoreError::BackendFailure {
+            backend: "hardware",
+            detail: err.to_string(),
+        })?;
     let shutdown_flag = install_shutdown_flag()?;
-    let sock_path = ipc_socket_path();
+    let sock_path = ipc_socket_path()?;
     let _ = std::fs::remove_file(&sock_path);
 
     let wayland = match WaylandBackend::connect(true, true) {
@@ -523,16 +538,29 @@ fn run_daemon() -> Result<(), CoreError> {
         tv_sec: 0,
         tv_nsec: DAEMON_POLL_NS,
     };
+    let mut trials = brightness_trials::BrightnessTrials::default();
 
     while !shutdown_flag.load(Ordering::SeqCst) {
+        if let Err(err) = trials.expire(&service) {
+            eprintln!("trial rollback: {err}");
+        }
         let mut fds = [PollFd::new(&listener, PollFlags::IN)];
         if poll(&mut fds, Some(&timeout)).is_err() {
             continue;
         }
         if fds[0].revents().contains(PollFlags::IN) {
-            while let Ok((stream, _)) = listener.accept() {
-                if let Err(err) = handle_ipc_client(stream, &service) {
+            for _ in 0..8 {
+                if shutdown_flag.load(Ordering::SeqCst) {
+                    break;
+                }
+                let Ok((stream, _)) = listener.accept() else {
+                    break;
+                };
+                if let Err(err) = handle_ipc_client(stream, &service, &mut trials) {
                     eprintln!("ipc client error: {err}");
+                }
+                if let Err(err) = trials.expire(&service) {
+                    eprintln!("trial rollback: {err}");
                 }
             }
         }
@@ -552,6 +580,7 @@ fn run_daemon() -> Result<(), CoreError> {
 fn handle_ipc_client<E, B, G, O>(
     mut stream: UnixStream,
     service: &LumenService<E, B, G, O>,
+    trials: &mut brightness_trials::BrightnessTrials,
 ) -> Result<(), CoreError>
 where
     E: lumen_core::ports::DisplayEnumeratorPort,
@@ -560,6 +589,14 @@ where
     O: OverlayLumenPort,
 {
     let _ = stream.set_nonblocking(false);
+    let timeout = Some(std::time::Duration::from_secs(1));
+    stream
+        .set_read_timeout(timeout)
+        .and_then(|()| stream.set_write_timeout(timeout))
+        .map_err(|err| CoreError::BackendFailure {
+            backend: "ipc",
+            detail: err.to_string(),
+        })?;
     let mut limited = (&stream).take(MAX_IPC_LINE_BYTES as u64);
     let mut line = String::new();
     let mut reader = BufReader::new(&mut limited);
@@ -570,8 +607,14 @@ where
             detail: format!("failed reading ipc command: {err}"),
         })?;
 
-    let response =
-        dispatch_ipc_line(line.trim(), service).unwrap_or_else(|err| format!("ERR {err}\n"));
+    if !line.ends_with('\n') {
+        return Err(CoreError::BackendFailure {
+            backend: "ipc",
+            detail: "incomplete command".to_owned(),
+        });
+    }
+    let response = dispatch_ipc_line(line.trim(), service, trials)
+        .unwrap_or_else(|err| format!("ERR {err}\n"));
 
     stream
         .write_all(response.as_bytes())
@@ -585,6 +628,7 @@ where
 fn dispatch_ipc_line<E, B, G, O>(
     line: &str,
     service: &LumenService<E, B, G, O>,
+    trials: &mut brightness_trials::BrightnessTrials,
 ) -> Result<String, CoreError>
 where
     E: lumen_core::ports::DisplayEnumeratorPort,
@@ -616,7 +660,20 @@ where
                 shadow_boost_permille: shadow,
                 ereader_permille: ereader,
             };
-            let outcome = service.apply_display_state(&id, &state)?;
+            let seconds = tokens
+                .get(6)
+                .map_or(Ok(0), |raw| raw.parse::<u64>())
+                .map_err(|_| CoreError::BackendFailure {
+                    backend: "ipc",
+                    detail: "invalid trial seconds".to_owned(),
+                })?;
+            let outcome = trials.apply(
+                service,
+                &id,
+                &state,
+                seconds,
+                tokens.get(7).copied().unwrap_or(""),
+            )?;
             Ok(format!(
                 "OK hw={} sw_dim={} gamma={} overlay={}\n",
                 outcome.plan.hardware_permille.as_u16(),
@@ -631,6 +688,7 @@ where
             }
             let id = DisplayId::try_new(tokens[1])?;
             let outcome = service.reset_display(&id)?;
+            trials.cancel(&id);
             Ok(format!(
                 "OK reset hw={} sw_dim={} gamma={} overlay={}\n",
                 outcome.plan.hardware_permille.as_u16(),
@@ -639,15 +697,32 @@ where
                 outcome.overlay_applied
             ))
         }
+        "CONFIRM" if tokens.len() == 2 => {
+            trials.expire(service)?;
+            trials.confirm(tokens[1])?;
+            Ok("OK confirmed\n".to_owned())
+        }
+        "REVERT" if tokens.len() == 2 => {
+            trials.revert(service, tokens[1])?;
+            Ok("OK reverted\n".to_owned())
+        }
         _ => Ok("ERR unknown command\n".to_owned()),
     }
 }
 
 fn send_ipc_line(cmd: &str) -> Result<Option<String>, CoreError> {
-    let sock_path = ipc_socket_path();
+    let sock_path = ipc_socket_path()?;
     let Ok(mut stream) = UnixStream::connect(&sock_path) else {
         return Ok(None);
     };
+    let timeout = Some(std::time::Duration::from_secs(2));
+    stream
+        .set_read_timeout(timeout)
+        .and_then(|()| stream.set_write_timeout(timeout))
+        .map_err(|err| CoreError::BackendFailure {
+            backend: "ipc",
+            detail: err.to_string(),
+        })?;
     stream
         .write_all(cmd.as_bytes())
         .map_err(|err| CoreError::BackendFailure {
@@ -655,7 +730,19 @@ fn send_ipc_line(cmd: &str) -> Result<Option<String>, CoreError> {
             detail: format!("failed writing to daemon: {err}"),
         })?;
     let mut reply = String::new();
-    let _ = BufReader::new(stream).read_line(&mut reply);
+    BufReader::new(stream)
+        .take(4096)
+        .read_line(&mut reply)
+        .map_err(|err| CoreError::BackendFailure {
+            backend: "ipc",
+            detail: err.to_string(),
+        })?;
+    if !reply.starts_with("OK ") || !reply.ends_with('\n') {
+        return Err(CoreError::BackendFailure {
+            backend: "ipc",
+            detail: reply.trim().to_owned(),
+        });
+    }
     Ok(Some(reply))
 }
 
@@ -665,28 +752,56 @@ fn send_set_or_fallback(
     trial_seconds: Option<u64>,
 ) -> Result<(), CoreError> {
     let id = DisplayId::try_new(display_id)?;
+    // Trials belong to the daemon. Fail before prompting or touching the screen.
+    if trial_seconds.is_some() && !ipc_socket_path()?.exists() {
+        return Err(CoreError::BackendFailure {
+            backend: "trial",
+            detail: "brightness trials need the running lumen-cli daemon; use --no-trial to apply now"
+                .to_owned(),
+        });
+    }
+    let trial = trial_seconds.map(Trial::start).transpose()?;
     let cmd = format!(
-        "SET {} {} {} {} {}\n",
+        "SET {} {} {} {} {} {} {}\n",
         id.as_str(),
         state.brightness.as_i16(),
         state.temperature.as_u16(),
         state.shadow_boost_permille.as_u16(),
-        state.ereader_permille.as_u16()
+        state.ereader_permille.as_u16(),
+        trial_seconds.unwrap_or(0),
+        trial.as_ref().map_or("-", Trial::id),
     );
     if let Some(reply) = send_ipc_line(&cmd)? {
         print!("{reply}");
-        return wait_or_revert(display_id, trial_seconds);
+        return wait_or_revert(display_id, trial, true);
+    }
+    if trial.is_some() {
+        return Err(CoreError::BackendFailure {
+            backend: "trial",
+            detail:
+                "brightness trials need the running lumen-cli daemon; use --no-trial to apply now"
+                    .to_owned(),
+        });
     }
 
+    let _hardware_lock =
+        lumen_linux::runtime::lock("hardware.lock").map_err(|err| CoreError::BackendFailure {
+            backend: "hardware",
+            detail: err.to_string(),
+        })?;
     let sysfs = SysfsBacklightAdapter::default();
     let ddc = DdcUtilAdapter::probe();
     let composite = CompositePlatformAdapter::new(None, &sysfs, &ddc);
     // Record baseline on disk if absent before mutating hardware brightness without daemon.
-    let baseline_path = baseline_file_path(&id);
-    if !baseline_path.exists()
-        && let Ok(current) = composite.read_brightness(&id)
-    {
-        let _ = std::fs::write(&baseline_path, current.as_u16().to_string());
+    let baseline_path = baseline_file_path(&id)?;
+    if !baseline_path.exists() {
+        let current = composite.read_brightness(&id)?;
+        std::fs::write(&baseline_path, current.as_u16().to_string()).map_err(|err| {
+            CoreError::BackendFailure {
+                backend: "baseline",
+                detail: err.to_string(),
+            }
+        })?;
     }
 
     let svc = LumenService::new(
@@ -706,29 +821,36 @@ fn send_set_or_fallback(
     eprintln!(
         "note: lumen-cli daemon is not running; only hardware brightness persisted. Run `lumen-cli daemon` for live Wayland gamma/overlay."
     );
-    wait_or_revert(display_id, trial_seconds)
+    wait_or_revert(display_id, trial, false)
 }
 
-fn wait_or_revert(display_id: &str, trial_seconds: Option<u64>) -> Result<(), CoreError> {
-    let Some(seconds) = trial_seconds else {
+fn wait_or_revert(display_id: &str, trial: Option<Trial>, daemon: bool) -> Result<(), CoreError> {
+    let Some(trial) = trial else {
         return Ok(());
     };
 
-    let trial = Trial::start(seconds)?;
     let shutdown = install_shutdown_flag()?;
     loop {
         if shutdown.load(Ordering::SeqCst) {
-            send_reset_or_fallback(display_id)?;
+            revert_brightness_trial(display_id, &trial, daemon)?;
             println!("Trial cancelled: reverted.");
             return Ok(());
         }
         match trial.outcome() {
             TrialOutcome::Confirmed => {
+                if daemon {
+                    send_ipc_line(&format!("CONFIRM {}\n", trial.id()))?.ok_or_else(|| {
+                        CoreError::BackendFailure {
+                            backend: "ipc",
+                            detail: "daemon disappeared before confirmation".to_owned(),
+                        }
+                    })?;
+                }
                 println!("Configuration kept.");
                 return Ok(());
             }
             TrialOutcome::Expired => {
-                send_reset_or_fallback(display_id)?;
+                revert_brightness_trial(display_id, &trial, daemon)?;
                 println!("Trial expired: reverted.");
                 return Ok(());
             }
@@ -739,6 +861,20 @@ fn wait_or_revert(display_id: &str, trial_seconds: Option<u64>) -> Result<(), Co
     }
 }
 
+fn revert_brightness_trial(display_id: &str, trial: &Trial, daemon: bool) -> Result<(), CoreError> {
+    if daemon {
+        send_ipc_line(&format!("REVERT {}\n", trial.id()))?.ok_or_else(|| {
+            CoreError::BackendFailure {
+                backend: "ipc",
+                detail: "daemon disappeared during rollback".to_owned(),
+            }
+        })?;
+        Ok(())
+    } else {
+        send_reset_or_fallback(display_id)
+    }
+}
+
 fn send_reset_or_fallback(display_id: &str) -> Result<(), CoreError> {
     let id = DisplayId::try_new(display_id)?;
     let cmd = format!("RESET {}\n", id.as_str());
@@ -746,14 +882,18 @@ fn send_reset_or_fallback(display_id: &str) -> Result<(), CoreError> {
         print!("{reply}");
         return Ok(());
     }
+    let _hardware_lock =
+        lumen_linux::runtime::lock("hardware.lock").map_err(|err| CoreError::BackendFailure {
+            backend: "hardware",
+            detail: err.to_string(),
+        })?;
 
-    let baseline_path = baseline_file_path(&id);
+    let baseline_path = baseline_file_path(&id)?;
     let saved_hw = std::fs::read_to_string(&baseline_path)
         .ok()
         .and_then(|s| s.trim().parse::<i16>().ok())
         .and_then(|v| UnifiedBrightness::try_new(v).ok())
         .unwrap_or(UnifiedBrightness::FULL);
-    let _ = std::fs::remove_file(&baseline_path);
 
     let state = DisplayRenderState {
         brightness: saved_hw,
@@ -771,6 +911,7 @@ fn send_reset_or_fallback(display_id: &str) -> Result<(), CoreError> {
         PendingWaylandOverlayAdapter,
     );
     let outcome = svc.apply_display_state(&id, &state)?;
+    let _ = std::fs::remove_file(&baseline_path);
     println!(
         "OK reset hw={} sw_dim={} gamma={} overlay={}",
         outcome.plan.hardware_permille.as_u16(),

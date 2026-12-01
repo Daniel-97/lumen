@@ -144,6 +144,11 @@ rinominati senza aggiornare `ui_bridge.rs`.
   shader configurato in Hyprland, mostrato solo con il sistema selezionato.
 - `MainWindow.preset-description` è usato solo per l’avviso del sistema con
   `invert`.
+- `MainWindow.has-window-filters` indica se esistono filtri per finestra; la
+  UI non riceve più l’elenco completo, che non veniva mostrato.
+- Il controller gira su un thread dedicato: le callback Slint accodano azioni
+  e il timer legge l’ultimo snapshot. Il thread UI non lancia `hyprctl`, così
+  un compositor lento non blocca i pulsanti.
 
 ## Vincoli pratici
 

@@ -9,18 +9,18 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::time::Duration;
 
 use slint::{Color, ComponentHandle, Image, ModelRc, VecModel};
 
-use crate::controller::{preset_label, PanelState, PresetTab, TrialTarget};
 use crate::backend::WindowEntry;
+use crate::controller::{PanelState, PresetTab, TrialTarget, preset_label};
 use crate::i18n::{Language, Preference};
 use crate::instance::ShowRequest;
 use crate::presets::params_match;
 use crate::preview;
-use crate::{FilterRow, MainWindow, PresetRow, WindowRow};
+use crate::{MainWindow, PresetRow, WindowRow};
 
 const TICK_MS: u64 = 50;
 
@@ -48,172 +48,158 @@ impl IconCache {
 /// Binds callbacks, initial data and the periodic timer to the window.
 pub fn bind(
     ui: &MainWindow,
-    state: Rc<RefCell<PanelState>>,
+    mut state: PanelState,
     show_requested: Receiver<ShowRequest>,
-) -> PanelRuntime {
+) -> std::io::Result<PanelRuntime> {
     let icons = Rc::new(RefCell::new(IconCache::default()));
-
-    let _ = slint::select_bundled_translation(state.borrow().language().code());
-    sync_ui(ui, &state.borrow(), &mut icons.borrow_mut());
+    let mut language = state.language();
+    let _ = slint::select_bundled_translation(language.code());
+    sync_ui(ui, &state, &mut icons.borrow_mut());
     let weak = ui.as_weak();
-
-    ui.on_language_changed({
-        let weak = weak.clone();
-        let state = Rc::clone(&state);
-        let icons = Rc::clone(&icons);
-        move |index| {
-            run_action(&weak, &state, &icons, |_, state| {
-                state.set_language(Preference::from_index(index));
-                let _ = slint::select_bundled_translation(state.language().code());
+    let (actions, inbox) = mpsc::sync_channel::<Action>(128);
+    let (snapshots, updates) = mpsc::sync_channel::<PanelState>(1);
+    let mut snapshot = Some(state.clone());
+    std::thread::Builder::new()
+        .name("lumen-controller".to_owned())
+        .spawn(move || {
+            let mut dirty = false;
+            loop {
+                match inbox.recv_timeout(Duration::from_millis(TICK_MS)) {
+                    Ok(action) => {
+                        action(&mut state);
+                        dirty = true;
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+                // Drain a bounded batch so repeated slider events coalesce before IPC.
+                for action in inbox.try_iter().take(127) {
+                    action(&mut state);
+                    dirty = true;
+                }
+                dirty |= state.tick();
+                if dirty {
+                    match snapshots.try_send(state.clone()) {
+                        Ok(()) => dirty = false,
+                        Err(mpsc::TrySendError::Disconnected(_)) => break,
+                        Err(mpsc::TrySendError::Full(_)) => {}
+                    }
+                }
+            }
+        })?;
+    ui.on_refresh(unit_action(&weak, &actions, PanelState::refresh_all));
+    ui.on_retry(unit_action(&weak, &actions, PanelState::refresh_all));
+    ui.on_select_active(unit_action(&weak, &actions, PanelState::select_active));
+    ui.on_apply(unit_action(&weak, &actions, PanelState::apply_selected));
+    ui.on_keep(unit_action(&weak, &actions, PanelState::keep_pending));
+    ui.on_revert(unit_action(&weak, &actions, PanelState::revert_pending));
+    ui.on_reset_custom(unit_action(&weak, &actions, PanelState::reset_custom));
+    ui.on_reset_window(unit_action(
+        &weak,
+        &actions,
+        PanelState::reset_selected_filter,
+    ));
+    ui.on_select_system(unit_action(&weak, &actions, PanelState::select_system));
+    ui.on_toggle_system(unit_action(&weak, &actions, PanelState::toggle_system));
+    ui.on_remove_system(unit_action(&weak, &actions, PanelState::remove_system));
+    ui.on_clear_filters(unit_action(&weak, &actions, PanelState::clear_all_filters));
+    ui.on_select_prev(unit_action(&weak, &actions, |state| {
+        state.select_relative(-1)
+    }));
+    ui.on_select_next(unit_action(&weak, &actions, |state| {
+        state.select_relative(1)
+    }));
+    ui.on_open_preset_dialog(unit_action(&weak, &actions, PanelState::open_preset_dialog));
+    ui.on_cancel_preset_dialog(unit_action(
+        &weak,
+        &actions,
+        PanelState::cancel_preset_dialog,
+    ));
+    ui.on_confirm_delete_preset(unit_action(
+        &weak,
+        &actions,
+        PanelState::confirm_delete_preset,
+    ));
+    ui.on_cancel_delete_preset(unit_action(
+        &weak,
+        &actions,
+        PanelState::cancel_delete_preset,
+    ));
+    macro_rules! text_action {
+        ($callback:ident, $method:ident) => {{
+            let weak = weak.clone();
+            let actions = actions.clone();
+            ui.$callback(move |value| {
+                let value = value.to_string();
+                queue_action(&weak, &actions, move |state| state.$method(&value));
             });
-        }
-    });
-    ui.on_refresh(unit_action(&weak, &state, &icons, |_, state| {
-        state.refresh_all();
-    }));
-    ui.on_retry(unit_action(&weak, &state, &icons, |_, state| {
-        state.refresh_all();
-    }));
-    ui.on_select_active(unit_action(&weak, &state, &icons, |_, state| {
-        state.select_active();
-    }));
-    ui.on_apply(unit_action(&weak, &state, &icons, |_, state| {
-        state.apply_selected();
-    }));
-    ui.on_keep(unit_action(&weak, &state, &icons, |_, state| {
-        state.keep_pending();
-    }));
-    ui.on_revert(unit_action(&weak, &state, &icons, |_, state| {
-        state.revert_pending();
-    }));
-    ui.on_reset_custom(unit_action(&weak, &state, &icons, |_, state| {
-        state.reset_custom();
-    }));
-    ui.on_reset_window(unit_action(&weak, &state, &icons, |_, state| {
-        state.reset_selected_filter();
-    }));
-    ui.on_select_system(unit_action(&weak, &state, &icons, |_, state| {
-        state.select_system();
-    }));
-    ui.on_toggle_system(unit_action(&weak, &state, &icons, |_, state| {
-        state.toggle_system();
-    }));
-    ui.on_remove_system(unit_action(&weak, &state, &icons, |_, state| {
-        state.remove_system();
-    }));
-    ui.on_clear_filters(unit_action(&weak, &state, &icons, |_, state| {
-        state.clear_all_filters();
-    }));
-    ui.on_select_prev(unit_action(&weak, &state, &icons, |_, state| {
-        state.select_relative(-1);
-    }));
-    ui.on_select_next(unit_action(&weak, &state, &icons, |_, state| {
-        state.select_relative(1);
-    }));
-
-    ui.on_select_window({
-        let weak = weak.clone();
-        let state = Rc::clone(&state);
-        let icons = Rc::clone(&icons);
-        move |address| {
-            run_action(&weak, &state, &icons, |_, state| {
-                state.select_window(address.as_str());
-            });
-        }
-    });
+        }};
+    }
+    text_action!(on_select_window, select_window);
+    text_action!(on_save_preset, save_user_preset);
+    text_action!(on_request_remove_preset, request_delete_preset);
+    text_action!(on_remove_filter, remove_filter);
     ui.on_select_preset({
         let weak = weak.clone();
-        let state = Rc::clone(&state);
-        let icons = Rc::clone(&icons);
+        let actions = actions.clone();
         move |name| {
-            run_action(&weak, &state, &icons, |_, state| {
-                state.select_preset(name.as_str());
+            let name = name.to_string();
+            queue_action(&weak, &actions, move |state| {
+                state.select_preset(&name);
                 state.apply_selected();
             });
         }
     });
+    ui.on_language_changed({
+        let weak = weak.clone();
+        let actions = actions.clone();
+        move |index| {
+            queue_action(&weak, &actions, move |state| {
+                state.set_language(Preference::from_index(index))
+            })
+        }
+    });
     ui.on_preset_tab_changed({
         let weak = weak.clone();
-        let state = Rc::clone(&state);
-        let icons = Rc::clone(&icons);
+        let actions = actions.clone();
         move |index| {
-            run_action(&weak, &state, &icons, |_, state| {
-                state.set_preset_tab(PresetTab::from_index(index));
-            });
-        }
-    });
-    ui.on_open_preset_dialog(unit_action(&weak, &state, &icons, |_, state| {
-        state.open_preset_dialog();
-    }));
-    ui.on_cancel_preset_dialog(unit_action(&weak, &state, &icons, |_, state| {
-        state.cancel_preset_dialog();
-    }));
-    ui.on_save_preset({
-        let weak = weak.clone();
-        let state = Rc::clone(&state);
-        let icons = Rc::clone(&icons);
-        move |name| {
-            run_action(&weak, &state, &icons, |_, state| {
-                state.save_user_preset(name.as_str());
-            });
-        }
-    });
-    ui.on_request_remove_preset({
-        let weak = weak.clone();
-        let state = Rc::clone(&state);
-        let icons = Rc::clone(&icons);
-        move |id| {
-            run_action(&weak, &state, &icons, |_, state| {
-                state.request_delete_preset(id.as_str());
-            });
-        }
-    });
-    ui.on_confirm_delete_preset(unit_action(&weak, &state, &icons, |_, state| {
-        state.confirm_delete_preset();
-    }));
-    ui.on_cancel_delete_preset(unit_action(&weak, &state, &icons, |_, state| {
-        state.cancel_delete_preset();
-    }));
-    ui.on_remove_filter({
-        let weak = weak.clone();
-        let state = Rc::clone(&state);
-        let icons = Rc::clone(&icons);
-        move |address| {
-            run_action(&weak, &state, &icons, |_, state| {
-                state.remove_filter(address.as_str());
-            });
+            queue_action(&weak, &actions, move |state| {
+                state.set_preset_tab(PresetTab::from_index(index))
+            })
         }
     });
     ui.on_search_changed({
         let weak = weak.clone();
-        let state = Rc::clone(&state);
-        let icons = Rc::clone(&icons);
+        let actions = actions.clone();
         move || {
-            run_action(&weak, &state, &icons, |ui, state| {
-                state.set_search(ui.get_search().to_string());
-            });
+            if let Some(ui) = weak.upgrade() {
+                let search = ui.get_search().to_string();
+                queue_action(&weak, &actions, move |state| state.set_search(search));
+            }
         }
     });
     ui.on_custom_changed({
         let weak = weak.clone();
-        let state = Rc::clone(&state);
-        let icons = Rc::clone(&icons);
+        let actions = actions.clone();
         move || {
-            run_action(&weak, &state, &icons, |ui, state| {
-                state.on_custom_changed(lumen_linux::hyprland::FilterParams {
+            if let Some(ui) = weak.upgrade() {
+                let params = lumen_linux::hyprland::FilterParams {
                     brightness: ui.get_brightness(),
                     contrast: ui.get_contrast(),
                     saturation: ui.get_saturation(),
                     temperature: ui.get_temperature(),
+                };
+                queue_action(&weak, &actions, move |state| {
+                    state.on_custom_changed(params)
                 });
-            });
+            }
         }
     });
 
     let timer = slint::Timer::default();
     let weak_timer = ui.as_weak();
-    let state_timer = Rc::clone(&state);
     let icons_timer = Rc::clone(&icons);
+    let mut reveal = false;
 
     timer.start(
         slint::TimerMode::Repeated,
@@ -223,74 +209,76 @@ pub fn bind(
                 return;
             };
             if let Some(request) = show_requested.try_iter().last() {
-                state_timer
-                    .borrow_mut()
-                    .activate_target(request.target.as_deref());
-                sync_ui(&ui, &state_timer.borrow(), &mut icons_timer.borrow_mut());
+                queue_action(&weak_timer, &actions, move |state| {
+                    state.activate_target(request.target.as_deref())
+                });
                 let _ = ui.show();
-                ui.invoke_reveal_selected_window();
+                reveal = true;
             }
 
-            let state_changed = state_timer.borrow_mut().tick();
-            if state_changed {
-                sync_ui(&ui, &state_timer.borrow(), &mut icons_timer.borrow_mut());
-            } else if state_timer.borrow().pending().is_some() {
-                sync_trial(&ui, &state_timer.borrow());
+            if let Some(state) = updates.try_iter().last() {
+                if language != state.language() {
+                    language = state.language();
+                    let _ = slint::select_bundled_translation(language.code());
+                }
+                sync_ui(&ui, &state, &mut icons_timer.borrow_mut());
+                if reveal {
+                    ui.invoke_reveal_selected_window();
+                    reveal = false;
+                }
+                snapshot = Some(state);
+            } else if let Some(state) = snapshot.as_ref() {
+                sync_trial(&ui, state);
             }
         },
     );
 
-    PanelRuntime { _timer: timer }
+    Ok(PanelRuntime { _timer: timer })
 }
 
-fn run_action<F>(
+type Action = Box<dyn FnOnce(&mut PanelState) + Send>;
+
+fn queue_action(
     weak: &slint::Weak<MainWindow>,
-    state: &Rc<RefCell<PanelState>>,
-    icons: &Rc<RefCell<IconCache>>,
-    apply: F,
-) where
-    F: FnOnce(&MainWindow, &mut PanelState),
-{
-    let Some(ui) = weak.upgrade() else {
-        return;
-    };
+    actions: &SyncSender<Action>,
+    apply: impl FnOnce(&mut PanelState) + Send + 'static,
+) {
+    if actions.try_send(Box::new(apply)).is_err()
+        && let Some(ui) = weak.upgrade()
     {
-        let mut state = state.borrow_mut();
-        apply(&ui, &mut state);
+        let language = Preference::from_index(ui.get_language_index()).language();
+        ui.set_error(language.tr("Lumen is busy. Please retry.").into());
     }
-    sync_ui(&ui, &state.borrow(), &mut icons.borrow_mut());
 }
 
-fn unit_action<F>(
+fn unit_action(
     weak: &slint::Weak<MainWindow>,
-    state: &Rc<RefCell<PanelState>>,
-    icons: &Rc<RefCell<IconCache>>,
-    apply: F,
-) -> impl Fn() + 'static
-where
-    F: Fn(&MainWindow, &mut PanelState) + 'static,
-{
+    actions: &SyncSender<Action>,
+    apply: fn(&mut PanelState),
+) -> impl Fn() + 'static {
     let weak = weak.clone();
-    let state = Rc::clone(state);
-    let icons = Rc::clone(icons);
-    move || run_action(&weak, &state, &icons, &apply)
+    let actions = actions.clone();
+    move || queue_action(&weak, &actions, apply)
 }
 
 fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     let language = state.language();
     ui.set_language_index(state.language_preference().index());
     ui.set_windows(ModelRc::new(VecModel::from(window_rows(state, icons))));
-    let index = state.windows().iter()
+    let index = state
+        .windows()
+        .iter()
         .filter(|window| state.search().is_empty() || window.matches(state.search()))
         .position(|window| {
-            !state.system_selected()
-                && state.selected_address() == Some(window.address.as_str())
+            !state.system_selected() && state.selected_address() == Some(window.address.as_str())
         });
     ui.set_selected_window_index(
-        index.and_then(|index| i32::try_from(index).ok()).unwrap_or(-1),
+        index
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1),
     );
     ui.set_presets(ModelRc::new(VecModel::from(preset_rows(state))));
-    ui.set_filters(ModelRc::new(VecModel::from(filter_rows(state))));
+    ui.set_has_window_filters(!state.filters().is_empty());
     ui.set_preset_tab(state.preset_tab().index());
     ui.set_builtin_preset_count(i32::try_from(state.builtin_preset_count()).unwrap_or(i32::MAX));
     ui.set_user_preset_count(i32::try_from(state.user_preset_count()).unwrap_or(i32::MAX));
@@ -331,7 +319,9 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
         };
         if state.system_active() && state.screen_shader().is_ok_and(|shader| shader.is_some()) {
             calibration.push('\n');
-            calibration.push_str(language.tr("Lumen's system filter replaces this calibration while active."));
+            calibration.push_str(
+                language.tr("Lumen's system filter replaces this calibration while active."),
+            );
         }
         ui.set_system_calibration(calibration.into());
     }
@@ -341,7 +331,9 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     let (title, detail, icon) = if system_selected {
         (
             language.tr("Whole system").to_owned(),
-            language.tr("Applies to windows without their own filter").to_owned(),
+            language
+                .tr("Applies to windows without their own filter")
+                .to_owned(),
             Image::default(),
         )
     } else {
@@ -363,7 +355,10 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     } else if let Some(filter) = selected_filter {
         let own = state.preset_display(&filter.preset, filter.params);
         if state.system_active() {
-            language.format("Own filter: {0} · After reset: {1} (system)", &[&own, &system_label])
+            language.format(
+                "Own filter: {0} · After reset: {1} (system)",
+                &[&own, &system_label],
+            )
         } else {
             language.format("Own filter: {0} · After reset: no Lumen filter", &[&own])
         }
@@ -499,8 +494,7 @@ fn window_rows(state: &PanelState, icons: &mut IconCache) -> Vec<WindowRow> {
                 active: state.active_address() == Some(window.address.as_str()),
                 selected: state.selected_address() == Some(window.address.as_str()),
                 badge: badge.into(),
-                system: state.system_active()
-                    && state.filter_for(&window.address).is_none(),
+                system: state.system_active() && state.filter_for(&window.address).is_none(),
             }
         })
         .collect()
@@ -512,7 +506,11 @@ fn window_detail(window: &WindowEntry, language: Language) -> String {
     } else {
         language.tr("Special desktop").to_owned()
     };
-    format!("{} · {workspace} · {}", window.application_name(), window.size_label())
+    format!(
+        "{} · {workspace} · {}",
+        window.application_name(),
+        window.size_label()
+    )
 }
 
 fn preset_rows(state: &PanelState) -> Vec<PresetRow> {
@@ -540,8 +538,7 @@ fn preset_rows(state: &PanelState) -> Vec<PresetRow> {
             .map(|saved| {
                 let applied = applied_preset == saved.id
                     || (applied_preset == "custom"
-                        && applied_params
-                            .is_some_and(|params| params_match(params, saved.params)));
+                        && applied_params.is_some_and(|params| params_match(params, saved.params)));
                 let preview = preview::colors(saved.params);
                 PresetRow {
                     name: saved.id.clone().into(),
@@ -561,21 +558,9 @@ fn preview_color(rgb: [u8; 3]) -> Color {
     Color::from_rgb_u8(rgb[0], rgb[1], rgb[2])
 }
 
-fn filter_rows(state: &PanelState) -> Vec<FilterRow> {
-    state
-        .filters()
-        .iter()
-        .map(|filter| FilterRow {
-            address: filter.address.clone().into(),
-            label: filter.label().into(),
-            preset: preset_label(state.language(), &filter.preset).into(),
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{countdown_text, window_detail, Language, WindowEntry};
+    use super::{Language, WindowEntry, countdown_text, window_detail};
 
     #[test]
     fn sidebar_details_distinguish_windows_by_application_and_desktop() {
@@ -589,9 +574,18 @@ mod tests {
             workspace: 2,
             visible: true,
         };
-        assert_eq!(window_detail(&window, Language::English), "Firefox · Desktop 2 · 1280x720");
-        let special = WindowEntry { workspace: -99, ..window };
-        assert_eq!(window_detail(&special, Language::Italian), "Firefox · Desktop speciale · 1280x720");
+        assert_eq!(
+            window_detail(&window, Language::English),
+            "Firefox · Desktop 2 · 1280x720"
+        );
+        let special = WindowEntry {
+            workspace: -99,
+            ..window
+        };
+        assert_eq!(
+            window_detail(&special, Language::Italian),
+            "Firefox · Desktop speciale · 1280x720"
+        );
     }
 
     #[test]

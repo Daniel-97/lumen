@@ -50,6 +50,9 @@ pub struct GammaParams {
 ///
 /// Uses Tanner Helland's Planckian locus approximation with clamped boundaries.
 pub fn kelvin_to_rgb_permille(kelvin: Kelvin) -> RgbMultipliersPermille {
+    if kelvin == Kelvin::NEUTRAL {
+        return RgbMultipliersPermille::NEUTRAL;
+    }
     let temp = f64::from(kelvin.as_u16()) / 100.0;
     assert!((12.0..=100.0).contains(&temp));
 
@@ -152,7 +155,9 @@ impl GammaLut256 {
             };
 
             let to_u16 = |val: f64| -> u16 {
-                let clamped = (val * f64::from(u16::MAX)).round().clamp(0.0, f64::from(u16::MAX));
+                let clamped = (val * f64::from(u16::MAX))
+                    .round()
+                    .clamp(0.0, f64::from(u16::MAX));
                 clamped as u16
             };
 
@@ -180,6 +185,15 @@ mod tests {
         assert_eq!(rgb.red, Permille::FULL);
         assert!(rgb.green.as_u16() >= 950);
         assert!(rgb.blue.as_u16() >= 950);
+        assert_eq!(
+            GammaLut256::build(&GammaParams {
+                temperature: Kelvin::NEUTRAL,
+                transmission_permille: Permille::FULL,
+                shadow_boost_permille: Permille::ZERO,
+                ereader_permille: Permille::ZERO,
+            }),
+            GammaLut256::identity()
+        );
     }
 
     #[test]

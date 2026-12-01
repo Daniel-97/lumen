@@ -121,10 +121,7 @@ pub fn params_match(left: FilterParams, right: FilterParams) -> bool {
 }
 
 /// First saved preset whose rounded parameters match.
-pub fn matching_preset(
-    presets: &[UserPreset],
-    params: FilterParams,
-) -> Option<&UserPreset> {
+pub fn matching_preset(presets: &[UserPreset], params: FilterParams) -> Option<&UserPreset> {
     presets
         .iter()
         .find(|preset| params_match(preset.params, params))
@@ -190,7 +187,10 @@ fn load_from(path: &Path) -> Result<Vec<UserPreset>, PresetError> {
     }
 
     let mut presets: Vec<UserPreset> = Vec::new();
-    for stored in file.presets.into_iter().take(MAX_USER_PRESETS) {
+    if file.presets.len() > MAX_USER_PRESETS {
+        return Err(PresetError::TooManyPresets);
+    }
+    for stored in file.presets {
         let params = FilterParams {
             brightness: stored.brightness,
             contrast: stored.contrast,
@@ -203,13 +203,17 @@ fn load_from(path: &Path) -> Result<Vec<UserPreset>, PresetError> {
             || stored.id.len() <= ID_PREFIX.len()
             || validate_stored_name(&stored.name).is_err()
         {
-            continue;
+            return Err(PresetError::Io(
+                "invalid saved preset; original file preserved".to_owned(),
+            ));
         }
         if presets
             .iter()
             .any(|preset| preset.id == stored.id || preset.name.eq_ignore_ascii_case(&stored.name))
         {
-            continue;
+            return Err(PresetError::Io(
+                "duplicate saved preset; original file preserved".to_owned(),
+            ));
         }
         presets.push(UserPreset {
             id: stored.id,
@@ -235,7 +239,8 @@ fn save_to(path: &Path, presets: &[UserPreset]) -> Result<(), PresetError> {
             })
             .collect(),
     };
-    let json = serde_json::to_string_pretty(&file).map_err(|err| PresetError::Io(err.to_string()))?;
+    let json =
+        serde_json::to_string_pretty(&file).map_err(|err| PresetError::Io(err.to_string()))?;
     paths::write_atomic(path, &json).map_err(|err| PresetError::Io(err.to_string()))
 }
 

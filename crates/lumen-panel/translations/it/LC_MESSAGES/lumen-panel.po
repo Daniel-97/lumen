@@ -387,3 +387,5 @@ msgstr "Impossibile eliminare il preset: {0}"
 
 msgid "Delete"
 msgstr "Elimina"
+msgid "Lumen is busy. Please retry."
+msgstr "Lumen è occupato. Riprova."

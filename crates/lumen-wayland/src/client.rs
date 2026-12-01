@@ -445,6 +445,12 @@ impl WaylandConnection {
             } else if sync_cb_id != 0 && msg.object_id == sync_cb_id && msg.opcode == 0 {
                 *done = true;
             } else {
+                if self.event_queue.len() >= MAX_EVENT_QUEUE {
+                    return Err(CoreError::CapacityExceeded {
+                        resource: "wayland_event_queue",
+                        limit: MAX_EVENT_QUEUE,
+                    });
+                }
                 self.event_queue.push_back(OwnedEvent {
                     object_id: msg.object_id,
                     opcode: msg.opcode,

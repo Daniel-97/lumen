@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use lumen_core::types::CoreError;
 use lumen_linux::hyprland::{
-    FilterParams, HyprlandController, HyprlandFilterState, HyprlandScreenShader, HyprlandSystemState,
-    HyprlandWindow,
+    FilterParams, HyprlandController, HyprlandFilterState, HyprlandScreenShader,
+    HyprlandSystemState, HyprlandWindow,
 };
 
 /// One window shown in the panel.
@@ -77,19 +77,8 @@ pub struct ActiveFilter {
     pub params: Option<FilterParams>,
 }
 
-impl ActiveFilter {
-    pub fn label(&self) -> String {
-        let name = if self.app_name.is_empty() {
-            &self.class
-        } else {
-            &self.app_name
-        };
-        format!("{name} — {}", self.title)
-    }
-}
-
 /// Compositor-independent operations needed by the panel.
-pub trait FilterBackend {
+pub trait FilterBackend: Send + Sync {
     /// Window to edit when opening the panel. None preserves the current target.
     /// Adapters may use focus history when a desktop launcher owns the focus.
     fn activation_target(&self) -> Result<Option<WindowEntry>, CoreError> {
@@ -114,7 +103,7 @@ pub trait FilterBackend {
         params: FilterParams,
         trial_seconds: u64,
     ) -> Result<(), CoreError>;
-    fn confirm(&self) -> Result<(), CoreError>;
+    fn confirm(&self, address: &str) -> Result<(), CoreError>;
     fn clear(&self, address: Option<&str>) -> Result<(), CoreError>;
     fn system_state(&self) -> Result<HyprlandSystemState, CoreError>;
     fn configured_screen_shader(&self) -> Result<Option<HyprlandScreenShader>, CoreError>;
@@ -148,17 +137,29 @@ impl HyprlandBackend {
 impl FilterBackend for HyprlandBackend {
     fn activation_target(&self) -> Result<Option<WindowEntry>, CoreError> {
         let active = self.controller.active_window()?;
-        if active.as_ref().is_some_and(|window| is_panel_app(&window.class)) {
+        if active
+            .as_ref()
+            .is_some_and(|window| is_panel_app(&window.class))
+        {
             return Ok(None);
         }
         if let Some(window) = active
-            && window.mapped && !window.hidden && !is_launcher(&window.class)
+            && window.mapped
+            && !window.hidden
+            && !is_launcher(&window.class)
         {
             return Ok(Some(map_window(window)));
         }
-        Ok(self.controller.focus_history()?.into_iter()
-            .find(|window| window.mapped && !window.hidden
-                && !is_panel_app(&window.class) && !is_launcher(&window.class))
+        Ok(self
+            .controller
+            .focus_history()?
+            .into_iter()
+            .find(|window| {
+                window.mapped
+                    && !window.hidden
+                    && !is_panel_app(&window.class)
+                    && !is_launcher(&window.class)
+            })
             .map(map_window))
     }
     fn ensure_ready(&self) -> Result<(), CoreError> {
@@ -228,8 +229,8 @@ impl FilterBackend for HyprlandBackend {
             .update_custom_filter(address, params, trial_seconds)
     }
 
-    fn confirm(&self) -> Result<(), CoreError> {
-        self.controller.confirm_filter()
+    fn confirm(&self, address: &str) -> Result<(), CoreError> {
+        self.controller.confirm_window_filter(address)
     }
 
     fn clear(&self, address: Option<&str>) -> Result<(), CoreError> {
@@ -283,7 +284,8 @@ fn is_panel_app(class: &str) -> bool {
 fn is_launcher(class: &str) -> bool {
     // shortcut: known window-based launchers only, extend when another app ID is reported.
     ["rofi", "wofi", "fuzzel", "walker", "tofi", "anyrun"]
-        .iter().any(|launcher| class.eq_ignore_ascii_case(launcher))
+        .iter()
+        .any(|launcher| class.eq_ignore_ascii_case(launcher))
 }
 
 fn map_window(window: HyprlandWindow) -> WindowEntry {
@@ -334,7 +336,10 @@ mod tests {
         assert!(window.matches("FIRE"));
         assert!(window.matches("docs"));
         assert!(!window.matches("terminal"));
-        let untitled = WindowEntry { title: " ".to_owned(), ..window };
+        let untitled = WindowEntry {
+            title: " ".to_owned(),
+            ..window
+        };
         assert_eq!(untitled.sidebar_title(), "Firefox");
     }
 }

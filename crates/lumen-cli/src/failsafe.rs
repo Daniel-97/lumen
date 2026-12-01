@@ -1,9 +1,10 @@
 //! Trial / confirmation failsafe for commands that change the visible display.
 //!
 //! A change is applied only for a bounded trial window. The user keeps it by
-//! pressing Enter on a TTY or sending `SIGUSR1`; otherwise the caller reverts.
+//! pressing Enter on a TTY or using a private confirmation socket.
 
 use std::io::IsTerminal;
+use std::os::unix::net::UnixDatagram;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,9 +21,6 @@ pub const MIN_TRIAL_SECONDS: u64 = 3;
 /// Maximum accepted trial duration.
 pub const MAX_TRIAL_SECONDS: u64 = 300;
 
-/// Linux `SIGUSR1`.
-const SIGUSR1: i32 = 10;
-
 /// Result of checking an active trial.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrialOutcome {
@@ -38,13 +36,19 @@ pub enum TrialOutcome {
 pub struct Trial {
     confirmed: Arc<AtomicBool>,
     deadline: Instant,
-    pid_path: PathBuf,
+    socket_path: PathBuf,
+    socket: UnixDatagram,
+    _lock: std::fs::File,
+    id: String,
 }
 
 impl Trial {
-    /// Starts a trial lasting `seconds`, registering Enter and `SIGUSR1` confirmation.
-    #[allow(unsafe_code)]
+    /// Starts a trial lasting `seconds`, registering Enter and socket confirmation.
     pub fn start(seconds: u64) -> Result<Self, CoreError> {
+        Self::start_in(seconds, &crate::runtime_base_dir()?)
+    }
+
+    fn start_in(seconds: u64, directory: &std::path::Path) -> Result<Self, CoreError> {
         if !(MIN_TRIAL_SECONDS..=MAX_TRIAL_SECONDS).contains(&seconds) {
             return Err(CoreError::OutOfRange {
                 field: "trial_seconds",
@@ -55,26 +59,20 @@ impl Trial {
         }
 
         let confirmed = Arc::new(AtomicBool::new(false));
-        let signal_flag = Arc::clone(&confirmed);
-        // SAFETY: the handler only performs an async-signal-safe atomic store.
-        unsafe {
-            signal_hook_registry::register(SIGUSR1, move || {
-                signal_flag.store(true, Ordering::SeqCst);
-            })
-        }
-        .map_err(|err| CoreError::BackendFailure {
-            backend: "failsafe",
-            detail: format!("failed to register SIGUSR1: {err}"),
-        })?;
-
-        let pid = std::process::id();
-        let pid_path = trial_pid_path();
-        if let Err(err) = std::fs::write(&pid_path, pid.to_string()) {
-            eprintln!(
-                "warning: could not write trial confirmation file {}: {err}",
-                pid_path.display()
-            );
-        }
+        let lock =
+            lumen_linux::runtime::lock_file(&directory.join("trial.lock")).map_err(failure)?;
+        let socket_path = directory.join("confirm.sock");
+        let _ = std::fs::remove_file(&socket_path);
+        let socket = UnixDatagram::bind(&socket_path).map_err(failure)?;
+        socket.set_nonblocking(true).map_err(failure)?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|err| CoreError::BackendFailure {
+                backend: "failsafe",
+                detail: err.to_string(),
+            })?
+            .as_nanos();
+        let id = format!("{}-{stamp}", std::process::id());
 
         if std::io::stdin().is_terminal() {
             println!(
@@ -107,12 +105,28 @@ impl Trial {
         Ok(Self {
             confirmed,
             deadline,
-            pid_path,
+            socket_path,
+            socket,
+            _lock: lock,
+            id,
         })
+    }
+
+    /// Opaque transaction identifier used by daemon-owned brightness trials.
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     /// Checks explicit confirmation first, then the deadline.
     pub fn outcome(&self) -> TrialOutcome {
+        let mut bytes = [0; 16];
+        if self
+            .socket
+            .recv(&mut bytes)
+            .is_ok_and(|count| &bytes[..count] == b"confirm")
+        {
+            self.confirmed.store(true, Ordering::SeqCst);
+        }
         if self.confirmed.load(Ordering::SeqCst) {
             return TrialOutcome::Confirmed;
         }
@@ -125,49 +139,24 @@ impl Trial {
 
 impl Drop for Trial {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.pid_path);
+        let _ = std::fs::remove_file(&self.socket_path);
     }
 }
 
-/// Runtime path holding the PID of the process that owns the active trial.
-pub fn trial_pid_path() -> PathBuf {
-    crate::runtime_base_dir().join("lumen-trial.pid")
+/// Confirms a trial through its private socket, without signaling arbitrary PIDs.
+pub fn confirm_active_trial() -> Result<(), CoreError> {
+    let path = crate::runtime_base_dir()?.join("confirm.sock");
+    let socket = UnixDatagram::unbound().map_err(failure)?;
+    socket.connect(path).map_err(failure)?;
+    socket.send(b"confirm").map_err(failure)?;
+    println!("Confirmation requested.");
+    Ok(())
 }
 
-/// Sends `SIGUSR1` to the active trial owner, confirming the current configuration.
-pub fn confirm_active_trial() -> Result<(), CoreError> {
-    let path = trial_pid_path();
-    let text = std::fs::read_to_string(&path).map_err(|err| CoreError::BackendFailure {
+fn failure(err: std::io::Error) -> CoreError {
+    CoreError::BackendFailure {
         backend: "failsafe",
-        detail: format!("no active trial at {}: {err}", path.display()),
-    })?;
-    let raw = text.trim();
-    let pid_raw = raw.parse::<i32>().map_err(|err| CoreError::BackendFailure {
-        backend: "failsafe",
-        detail: format!("invalid trial pid '{raw}': {err}"),
-    })?;
-    let pid = rustix::process::Pid::from_raw(pid_raw).ok_or(CoreError::BackendFailure {
-        backend: "failsafe",
-        detail: format!("trial pid out of range: {pid_raw}"),
-    })?;
-
-    match rustix::process::kill_process(pid, rustix::process::Signal::USR1) {
-        Ok(()) => {
-            let _ = std::fs::remove_file(&path);
-            println!("Trial confirmed.");
-            Ok(())
-        }
-        Err(rustix::io::Errno::SRCH) => {
-            let _ = std::fs::remove_file(&path);
-            Err(CoreError::BackendFailure {
-                backend: "failsafe",
-                detail: "trial process is not running".to_owned(),
-            })
-        }
-        Err(err) => Err(CoreError::BackendFailure {
-            backend: "failsafe",
-            detail: format!("failed to confirm trial: {err}"),
-        }),
+        detail: err.to_string(),
     }
 }
 
@@ -182,21 +171,30 @@ mod tests {
     }
 
     #[test]
-    fn fresh_trial_is_pending() {
-        let Ok(trial) = Trial::start(MIN_TRIAL_SECONDS) else {
-            return;
+    fn confirmation_and_expiry_do_not_need_a_compositor_or_process_signals() {
+        let path = std::env::temp_dir().join(format!("lumen-trial-test-{}", std::process::id()));
+        assert!(std::fs::create_dir(&path).is_ok());
+        let mut trial = match Trial::start_in(MIN_TRIAL_SECONDS, &path) {
+            Ok(trial) => trial,
+            Err(err) => {
+                eprintln!("skipping trial test: {err}");
+                return;
+            }
         };
         assert_eq!(trial.outcome(), TrialOutcome::Pending);
-    }
-
-    #[test]
-    fn expired_trial_is_reported() {
-        let Ok(mut trial) = Trial::start(MIN_TRIAL_SECONDS) else {
-            return;
-        };
+        let socket = UnixDatagram::unbound();
+        assert!(socket.is_ok());
+        if let Ok(socket) = socket {
+            assert!(socket.send_to(b"confirm", &trial.socket_path).is_ok());
+        }
+        assert_eq!(trial.outcome(), TrialOutcome::Confirmed);
+        trial.confirmed.store(false, Ordering::SeqCst);
         // Test-only backdating: replace the deadline with one already in the past.
         trial.deadline = Instant::now();
         std::thread::sleep(Duration::from_millis(1));
         assert_eq!(trial.outcome(), TrialOutcome::Expired);
+        drop(trial);
+        let _ = std::fs::remove_file(path.join("trial.lock"));
+        let _ = std::fs::remove_dir(path);
     }
 }
