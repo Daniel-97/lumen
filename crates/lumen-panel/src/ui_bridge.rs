@@ -15,7 +15,8 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
 
-use crate::controller::{preset_label, PanelState};
+use crate::controller::{preset_label, PanelState, TrialTarget};
+use crate::i18n::{Language, Preference};
 use crate::{FilterRow, MainWindow, PresetRow, WindowRow};
 
 const TICK_MS: u64 = 50;
@@ -49,9 +50,21 @@ pub fn bind(
 ) -> PanelRuntime {
     let icons = Rc::new(RefCell::new(IconCache::default()));
 
+    let _ = slint::select_bundled_translation(state.borrow().language().code());
     sync_ui(ui, &state.borrow(), &mut icons.borrow_mut());
     let weak = ui.as_weak();
 
+    ui.on_language_changed({
+        let weak = weak.clone();
+        let state = Rc::clone(&state);
+        let icons = Rc::clone(&icons);
+        move |index| {
+            run_action(&weak, &state, &icons, |_, state| {
+                state.set_language(Preference::from_index(index));
+                let _ = slint::select_bundled_translation(state.language().code());
+            });
+        }
+    });
     ui.on_refresh(unit_action(&weak, &state, &icons, |_, state| {
         state.refresh_all();
     }));
@@ -214,6 +227,8 @@ where
 }
 
 fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
+    let language = state.language();
+    ui.set_language_index(state.language_preference().index());
     ui.set_windows(ModelRc::new(VecModel::from(window_rows(state, icons))));
     ui.set_presets(ModelRc::new(VecModel::from(preset_rows(state))));
     ui.set_filters(ModelRc::new(VecModel::from(filter_rows(state))));
@@ -226,29 +241,34 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     let system_label = if state.system_preset().is_empty() {
         ""
     } else {
-        preset_label(state.system_preset())
+        preset_label(language, state.system_preset())
     };
     ui.set_system_preset(system_label.into());
     if system_selected {
-        let calibration = match state.screen_shader() {
+        let mut calibration = match state.screen_shader() {
             Ok(Some(shader)) => match shader.vibrancy {
                 Some(values) => {
                     let temperature = if values.warmth == 0.0 {
-                        "neutra".to_owned()
+                        language.tr("neutral").to_owned()
                     } else {
-                        format!("{:+.2}", values.warmth).replace('.', ",")
+                        language.decimal(format!("{:+.2}", values.warmth))
                     };
-                    let saturation = format!("{:.2}", values.saturation).replace('.', ",");
-                    let contrast = format!("{:.2}", values.contrast).replace('.', ",");
-                    format!(
-                        "Saturazione {saturation} · Contrasto {contrast} · Temperatura {temperature}"
+                    let saturation = language.decimal(format!("{:.2}", values.saturation));
+                    let contrast = language.decimal(format!("{:.2}", values.contrast));
+                    language.format(
+                        "Saturation {0} · Contrast {1} · Temperature {2}",
+                        &[&saturation, &contrast, &temperature],
                     )
                 }
                 None => shader.name.clone(),
             },
-            Ok(None) => "Nessuno shader configurato".to_owned(),
-            Err(_) => "Informazioni non disponibili".to_owned(),
+            Ok(None) => language.tr("No shader configured").to_owned(),
+            Err(_) => language.tr("Information unavailable").to_owned(),
         };
+        if state.system_active() && state.screen_shader().is_ok_and(|shader| shader.is_some()) {
+            calibration.push('\n');
+            calibration.push_str(language.tr("Lumen's system filter replaces this calibration while active."));
+        }
         ui.set_system_calibration(calibration.into());
     }
 
@@ -256,8 +276,8 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     ui.set_has_selection(has_selection);
     let (title, detail, icon) = if system_selected {
         (
-            "Tutto il sistema".to_owned(),
-            "Si applica alle finestre senza un filtro proprio".to_owned(),
+            language.tr("Whole system").to_owned(),
+            language.tr("Applies to windows without their own filter").to_owned(),
             Image::default(),
         )
     } else {
@@ -274,6 +294,21 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     ui.set_selected_icon(icon);
 
     let selected_filter = selected.and_then(|window| state.filter_for(&window.address));
+    let window_effect = if selected.is_none() {
+        String::new()
+    } else if let Some(filter) = selected_filter {
+        let own = preset_label(language, &filter.preset);
+        if state.system_active() {
+            language.format("Own filter: {0} · After reset: {1} (system)", &[own, system_label])
+        } else {
+            language.format("Own filter: {0} · After reset: no Lumen filter", &[own])
+        }
+    } else if state.system_active() {
+        language.format("Inherits from system: {0}", &[system_label])
+    } else {
+        language.tr("No Lumen filter").to_owned()
+    };
+    ui.set_window_effect(window_effect.into());
     let has_filter = if system_selected {
         !system_label.is_empty()
     } else {
@@ -282,14 +317,14 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     let filter_label = if system_selected {
         system_label.to_owned()
     } else {
-        selected_filter.map_or_else(String::new, |filter| preset_label(&filter.preset).to_owned())
+        selected_filter.map_or_else(String::new, |filter| preset_label(language, &filter.preset).to_owned())
     };
     ui.set_has_filter(has_filter);
     ui.set_selected_filter(filter_label.into());
     ui.set_custom_visible(has_selection);
 
     let description = if system_selected && state.selected_preset() == Some("invert") {
-        "Effetto molto forte su tutto il sistema: parte un trial e potrai annullare."
+        language.tr("Strong system-wide effect. You can cancel it during the trial.")
     } else {
         ""
     };
@@ -302,9 +337,9 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     ui.set_saturation(params.saturation);
     ui.set_temperature(params.temperature);
     let hint = if state.custom_active() {
-        "Modifiche in tempo reale; il trial di 6s riparte 1,5s dopo l'ultima modifica."
+        language.tr("Changes apply live. The 6s trial restarts 1.5s after the last change.")
     } else {
-        "Muovi uno slider per avviare un trial di 6s."
+        language.tr("Move a slider to start a 6s trial.")
     };
     ui.set_custom_hint(hint.into());
 
@@ -319,10 +354,10 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
 }
 
 /// Trial countdown with whole seconds, rounded up so the last second is shown.
-fn countdown_text(preset: &str, remaining_seconds: f32) -> String {
+fn countdown_text(language: Language, preset: &str, remaining_seconds: f32) -> String {
     format!(
         "{} · {}s",
-        preset_label(preset),
+        preset_label(language, preset),
         remaining_seconds.ceil() as u32
     )
 }
@@ -330,6 +365,7 @@ fn countdown_text(preset: &str, remaining_seconds: f32) -> String {
 /// Updates only the trial pill; called every 50 ms without rebuilding models.
 fn sync_trial(ui: &MainWindow, state: &PanelState) {
     if let Some(pending) = state.pending() {
+        let language = state.language();
         ui.set_trial_visible(true);
         ui.set_trial_paused(state.trial_restart_pending());
         ui.set_trial_fraction(if state.trial_restart_pending() {
@@ -338,12 +374,16 @@ fn sync_trial(ui: &MainWindow, state: &PanelState) {
             pending.fraction()
         });
         let text = if state.trial_restart_pending() {
-            "in pausa".to_owned()
+            language.tr("paused").to_owned()
         } else {
-            countdown_text(&pending.preset, pending.remaining_seconds())
+            countdown_text(language, &pending.preset, pending.remaining_seconds())
         };
         ui.set_trial_text(text.into());
-        ui.set_trial_window(format!("su {}", pending.label).into());
+        let target = match pending.target {
+            TrialTarget::System => language.tr("Whole system"),
+            TrialTarget::Window(_) => &pending.label,
+        };
+        ui.set_trial_window(language.format("on {0}", &[target]).into());
     } else {
         ui.set_trial_visible(false);
         ui.set_trial_paused(false);
@@ -354,6 +394,7 @@ fn sync_trial(ui: &MainWindow, state: &PanelState) {
 }
 
 fn window_rows(state: &PanelState, icons: &mut IconCache) -> Vec<WindowRow> {
+    let language = state.language();
     let needle = state.search().to_ascii_lowercase();
     state
         .windows()
@@ -362,7 +403,7 @@ fn window_rows(state: &PanelState, icons: &mut IconCache) -> Vec<WindowRow> {
         .map(|window| {
             let badge = state
                 .filter_for(&window.address)
-                .map_or_else(String::new, |filter| preset_label(&filter.preset).to_owned());
+                .map_or_else(String::new, |filter| preset_label(language, &filter.preset).to_owned());
             let icon = window
                 .icon_path
                 .as_deref()
@@ -400,7 +441,7 @@ fn preset_rows(state: &PanelState) -> Vec<PresetRow> {
         .filter(|preset| preset.as_str() != "custom")
         .map(|preset| PresetRow {
             name: preset.clone().into(),
-            label: preset_label(preset).into(),
+            label: preset_label(state.language(), preset).into(),
             applied: applied == Some(preset.as_str()),
         })
         .collect()
@@ -413,21 +454,20 @@ fn filter_rows(state: &PanelState) -> Vec<FilterRow> {
         .map(|filter| FilterRow {
             address: filter.address.clone().into(),
             label: filter.label().into(),
-            preset: preset_label(&filter.preset).into(),
+            preset: preset_label(state.language(), &filter.preset).into(),
         })
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::countdown_text;
+    use super::{countdown_text, Language};
 
     #[test]
     fn countdown_shows_whole_seconds() {
-        assert_eq!(countdown_text("night", 6.0), "night · 6s");
-        assert_eq!(countdown_text("night", 5.1), "night · 6s");
-        assert_eq!(countdown_text("night", 1.0), "night · 1s");
-        assert_eq!(countdown_text("night", 0.1), "night · 1s");
-        assert_eq!(countdown_text("night", 0.0), "night · 0s");
+        for (remaining, shown) in [(6.0, 6), (5.1, 6), (1.0, 1), (0.1, 1), (0.0, 0)] {
+            assert_eq!(countdown_text(Language::English, "night", remaining), format!("Night · {shown}s"));
+            assert_eq!(countdown_text(Language::Italian, "night", remaining), format!("Notte · {shown}s"));
+        }
     }
 }

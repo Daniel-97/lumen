@@ -1,0 +1,302 @@
+msgid ""
+msgstr ""
+"Language: it\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "System filter switch"
+msgstr "Interruttore effetto di sistema"
+
+msgid "Whole system"
+msgstr "Tutto il sistema"
+
+msgid "No effect (neutral)"
+msgstr "Nessun effetto (neutro)"
+
+msgid "Windows without their own filter"
+msgstr "Finestre senza filtro proprio"
+
+msgid "system"
+msgstr "sistema"
+
+msgid "Custom"
+msgstr "Personalizzato"
+
+msgid "Reset"
+msgstr "Reset"
+
+msgid "Reset custom filter"
+msgstr "Reset Personalizzato"
+
+msgid "The mark shows the neutral value: brightness 100%, warmth 0.00, contrast and saturation 1.00. At these values Lumen does not change the color."
+msgstr "La tacca indica il valore neutro: luce 100%, calore 0.00, contrasto e saturazione 1.00. A quei valori Lumen non modifica il colore."
+
+msgid "Brightness"
+msgstr "Luce"
+
+msgid "darker ↔ brighter"
+msgstr "più scuro ↔ più chiaro"
+
+msgid "Warmth"
+msgstr "Calore"
+
+msgid "cool ↔ warm"
+msgstr "freddo ↔ caldo"
+
+msgid "Advanced: contrast and saturation"
+msgstr "Avanzate: contrasto e saturazione"
+
+msgid "Hide"
+msgstr "Nascondi"
+
+msgid "Show"
+msgstr "Mostra"
+
+msgid "Contrast"
+msgstr "Contrasto"
+
+msgid "Saturation"
+msgstr "Saturazione"
+
+msgid "Lumen — window filters"
+msgstr "Lumen — filtri per finestra"
+
+msgid "Window filters"
+msgstr "Filtri per finestra"
+
+msgid "Remove all filters"
+msgstr "Rimuovi tutti i filtri"
+
+msgid "paused"
+msgstr "in pausa"
+
+msgid "Keep"
+msgstr "Tieni"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "Retry"
+msgstr "Riprova"
+
+msgid "Windows"
+msgstr "Finestre"
+
+msgid "Search class or title"
+msgstr "Cerca classe o titolo"
+
+msgid "No windows match your search."
+msgstr "Nessuna finestra corrisponde alla ricerca."
+
+msgid "No windows available."
+msgstr "Nessuna finestra disponibile."
+
+msgid "Remove system filter"
+msgstr "Rimuovi sistema"
+
+msgid "Reset window"
+msgstr "Reset finestra"
+
+msgid "Remove the system filter"
+msgstr "Rimuovi l'effetto di sistema"
+
+msgid "Remove the filter from the selected window"
+msgstr "Rimuovi il filtro dalla finestra selezionata"
+
+msgid "Hyprland calibration"
+msgstr "Taratura Hyprland"
+
+msgid "No window selected"
+msgstr "Nessuna finestra selezionata"
+
+msgid "Choose a window from the list."
+msgstr "Scegli una finestra dalla lista."
+
+msgid "Presets"
+msgstr "Preset"
+
+msgid "No presets available. Load the Hyprland plugin."
+msgstr "Nessun preset disponibile: carica il plugin Hyprland."
+
+msgid "Type to search · Esc clears · Ctrl+Enter applies · Ctrl+R refreshes · ↑↓ windows"
+msgstr "Digita per cercare · Esc cancella la ricerca · Ctrl+Enter applica · Ctrl+R aggiorna · ↑↓ finestre"
+
+msgid "Language"
+msgstr "Lingua"
+
+msgid "System language"
+msgstr "Lingua di sistema"
+
+msgid "Ready."
+msgstr "Pronto."
+
+msgid "Could not save language preference"
+msgstr "Impossibile salvare la lingua"
+
+msgid "Single-instance socket"
+msgstr "Socket dell'istanza del pannello"
+
+msgid "Plugin unavailable"
+msgstr "Plugin non disponibile"
+
+msgid "Select a preset."
+msgstr "Seleziona un preset."
+
+msgid "Select a window."
+msgstr "Seleziona una finestra."
+
+msgid "Select a system preset."
+msgstr "Seleziona un preset per il sistema."
+
+msgid "Could not apply system filter"
+msgstr "Impossibile applicare il filtro di sistema"
+
+msgid "Could not apply filter"
+msgstr "Impossibile applicare il filtro"
+
+msgid "System filter {0} kept."
+msgstr "Effetto di sistema {0} mantenuto."
+
+msgid "Filter {0} kept."
+msgstr "Filtro {0} mantenuto."
+
+msgid "Could not keep filter"
+msgstr "Impossibile confermare il filtro"
+
+msgid "System filter canceled."
+msgstr "Effetto di sistema annullato."
+
+msgid "Filter canceled."
+msgstr "Filtro annullato."
+
+msgid "Could not cancel filter"
+msgstr "Impossibile annullare il filtro"
+
+msgid "Filter removed."
+msgstr "Filtro rimosso."
+
+msgid "Could not remove filter"
+msgstr "Impossibile rimuovere il filtro"
+
+msgid "System filter removed."
+msgstr "Effetto di sistema rimosso."
+
+msgid "Could not remove system filter"
+msgstr "Impossibile rimuovere il filtro di sistema"
+
+msgid "System filter turned off."
+msgstr "Effetto di sistema spento."
+
+msgid "Could not turn off system filter"
+msgstr "Impossibile spegnere il filtro di sistema"
+
+msgid "System filter {0} enabled."
+msgstr "Effetto di sistema {0} attivato."
+
+msgid "Could not turn on system filter"
+msgstr "Impossibile accendere il filtro di sistema"
+
+msgid "All filters removed."
+msgstr "Tutti i filtri rimossi."
+
+msgid "Could not remove filters"
+msgstr "Impossibile rimuovere i filtri"
+
+msgid "Could not list windows"
+msgstr "Impossibile caricare l'elenco finestre"
+
+msgid "Could not read focused window"
+msgstr "Impossibile leggere la finestra attiva"
+
+msgid "Could not list presets"
+msgstr "Impossibile caricare i preset"
+
+msgid "Could not list active filters"
+msgstr "Impossibile leggere i filtri attivi"
+
+msgid "Could not read system filter state"
+msgstr "Impossibile leggere lo stato del filtro di sistema"
+
+msgid "System trial ended."
+msgstr "Trial di sistema terminato."
+
+msgid "Testing {0} on {1}."
+msgstr "Prova di {0} su {1}."
+
+msgid "Testing {0} system-wide."
+msgstr "Prova di {0} su tutto il sistema."
+
+msgid "Trial expired: filter removed."
+msgstr "Trial scaduto: filtro rimosso."
+
+msgid "Could not remove trial filter"
+msgstr "Impossibile rimuovere il filtro in prova"
+
+msgid "Could not apply custom filter"
+msgstr "Impossibile applicare il filtro personalizzato"
+
+msgid "Neutral"
+msgstr "Neutro"
+
+msgid "Night"
+msgstr "Notte"
+
+msgid "Ultra dark"
+msgstr "Molto scuro"
+
+msgid "Reading"
+msgstr "Lettura"
+
+msgid "Lift shadows"
+msgstr "Schiarisci ombre"
+
+msgid "Invert colors"
+msgstr "Inverti colori"
+
+msgid "CRT"
+msgstr "CRT"
+
+msgid "Comic"
+msgstr "Fumetto"
+
+msgid "neutral"
+msgstr "neutra"
+
+msgid "Saturation {0} · Contrast {1} · Temperature {2}"
+msgstr "Saturazione {0} · Contrasto {1} · Temperatura {2}"
+
+msgid "No shader configured"
+msgstr "Nessuno shader configurato"
+
+msgid "Information unavailable"
+msgstr "Informazioni non disponibili"
+
+msgid "Lumen's system filter replaces this calibration while active."
+msgstr "Il filtro di sistema Lumen sostituisce questa taratura finché è attivo."
+
+msgid "Applies to windows without their own filter"
+msgstr "Si applica alle finestre senza un filtro proprio"
+
+msgid "Own filter: {0} · After reset: {1} (system)"
+msgstr "Filtro proprio: {0} · Dopo il reset: {1} (sistema)"
+
+msgid "Own filter: {0} · After reset: no Lumen filter"
+msgstr "Filtro proprio: {0} · Dopo il reset: nessun filtro Lumen"
+
+msgid "Inherits from system: {0}"
+msgstr "Eredita dal sistema: {0}"
+
+msgid "No Lumen filter"
+msgstr "Nessun filtro Lumen"
+
+msgid "Strong system-wide effect. You can cancel it during the trial."
+msgstr "Effetto molto forte su tutto il sistema: puoi annullarlo durante la prova."
+
+msgid "Changes apply live. The 6s trial restarts 1.5s after the last change."
+msgstr "Modifiche in tempo reale; il trial di 6s riparte 1,5s dopo l'ultima modifica."
+
+msgid "Move a slider to start a 6s trial."
+msgstr "Muovi uno slider per avviare un trial di 6s."
+
+msgid "on {0}"
+msgstr "su {0}"

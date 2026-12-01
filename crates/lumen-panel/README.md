@@ -47,7 +47,19 @@ Il pannello:
   **Calore** e la sezione richiudibile **Avanzate** con contrasto e
   saturazione: il primo movimento avvia un trial, i successivi aggiornano il
   filtro in tempo reale e il countdown riparte 1,5 s dopo l’ultima modifica,
-  non a ogni singolo movimento. Personalizzato non è più una tessera preset.
+  non a ogni singolo movimento. I cursori mostrano i valori del filtro
+  personalizzato del bersaglio selezionato, o i valori neutri se non ce n’è uno.
+  Su una finestra, il **Reset** di **Personalizzato** rimuove il filtro
+  personalizzato: la finestra torna a seguire l’eventuale filtro di sistema.
+
+## Lingua
+
+Il selettore in basso a destra permette di scegliere **Lingua di sistema**,
+**Italiano** o **English**. La lingua cambia senza riaprire il pannello e
+viene salvata in `$XDG_CONFIG_HOME/lumen/language` (di norma
+`~/.config/lumen/language`). Se nessuna lingua di sistema è supportata,
+il pannello usa l’inglese. La traduzione riguarda solo il pannello:
+gli identificatori dei preset nei comandi restano invariati.
 
 ## UI dichiarativa
 
@@ -95,6 +107,8 @@ nativo.
   subito, senza cliccare la barra
 - `Ctrl+F`: focus sulla ricerca
 - `Ctrl+R`: aggiorna finestre/filtri
+- durante il trial, `Tab` raggiunge **Tieni** e **Annulla**; `Invio` o `Spazio`
+  azionano il pulsante con il focus.
 - `Esc`: cancella la ricerca (non chiude più il pannello)
 - frecce su/giù: cambia finestra nella lista
 

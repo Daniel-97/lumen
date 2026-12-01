@@ -3,6 +3,7 @@
 mod app_names;
 mod backend;
 mod controller;
+mod i18n;
 mod instance;
 mod ui_bridge;
 
@@ -52,7 +53,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let show_requested = Arc::new(AtomicBool::new(false));
     if let Err(err) = instance::start_listener(Arc::clone(&show_requested)) {
-        state.borrow_mut().note_error("Single-instance", err);
+        state.borrow_mut().note_error("Single-instance socket", err);
     }
 
     let _runtime = ui_bridge::bind(&ui, Rc::clone(&state), show_requested);

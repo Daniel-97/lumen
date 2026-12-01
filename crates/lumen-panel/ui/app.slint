@@ -1,4 +1,4 @@
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ComboBox, ListView, ScrollView } from "std-widgets.slint";
 import { Swatch, Theme } from "theme.slint";
 
 export struct WindowRow {
@@ -33,11 +33,12 @@ export struct FilterRow {
 component FocusRing inherits Rectangle {
     in property <bool> active: false;
     in property <length> radius: Theme.radius-md;
+    in property <color> stroke: Theme.focus;
 
     background: transparent;
     border-radius: root.radius;
     border-width: root.active ? Theme.focus-width : 0px;
-    border-color: Theme.focus;
+    border-color: root.stroke;
 }
 
 component SectionTitle inherits Text {
@@ -305,6 +306,7 @@ component ActionButton inherits Rectangle {
         height: parent.height;
         radius: Theme.radius-md;
         active: fs.has-focus && root.enabled;
+        stroke: root.is-primary ? Theme.text-on-accent : Theme.focus;
     }
 
     fs := FocusScope {
@@ -313,9 +315,11 @@ component ActionButton inherits Rectangle {
         width: parent.width;
         height: parent.height;
         enabled: root.enabled;
+        focus-on-tab-navigation: root.enabled;
         focus-on-click: false;
         key-pressed(event) => {
-            if (root.enabled && !event.modifiers.control && (event.text == Key.Return || event.text == " ")) {
+            if (root.enabled && !event.modifiers.control && !event.modifiers.alt
+                && !event.modifiers.meta && (event.text == Key.Return || event.text == Key.Space)) {
                 root.clicked();
                 return accept;
             }
@@ -326,7 +330,10 @@ component ActionButton inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
+        clicked => {
+            fs.focus();
+            root.clicked();
+        }
     }
 }
 
@@ -344,7 +351,7 @@ component SystemSwitch inherits Rectangle {
     border-color: root.active ? Theme.accent : Theme.border;
 
     accessible-role: button;
-    accessible-label: "Interruttore effetto di sistema";
+    accessible-label: @tr("System filter switch");
     accessible-action-default => { root.toggled(); }
 
     Rectangle {
@@ -405,7 +412,7 @@ component SystemRow inherits Rectangle {
 
     height: Theme.row-height;
     accessible-role: button;
-    accessible-label: "Tutto il sistema";
+    accessible-label: @tr("Whole system");
     accessible-action-default => { root.clicked(); }
 
     touch := TouchArea {
@@ -452,14 +459,14 @@ component SystemRow inherits Rectangle {
                 spacing: Theme.space-2xs;
 
                 Text {
-                    text: "Tutto il sistema";
+                    text: @tr("Whole system");
                     color: Theme.text;
                     font-size: Theme.font-md;
                     font-weight: root.selected ? Theme.weight-semibold : Theme.weight-regular;
                     overflow: elide;
                 }
                 Text {
-                    text: root.effect-enabled && !root.active ? "Nessun effetto (neutro)" : "Finestre senza filtro proprio";
+                    text: root.effect-enabled && !root.active ? @tr("No effect (neutral)") : @tr("Windows without their own filter");
                     color: Theme.text-faint;
                     font-size: Theme.font-xs;
                     overflow: elide;
@@ -511,6 +518,9 @@ component SidebarRow inherits Rectangle {
     callback clicked();
 
     height: Theme.row-height;
+    accessible-role: button;
+    accessible-label: root.entry.label;
+    accessible-action-default => { root.clicked(); }
 
     card := Rectangle {
         x: 0px;
@@ -604,7 +614,7 @@ component SidebarRow inherits Rectangle {
 
                     if root.entry.badge == "" && root.entry.system : Pill {
                         max-width: root.compact ? Theme.pill-max-width * 2 / 3 : Theme.pill-max-width;
-                        text: "sistema";
+                        text: @tr("system");
                         fg: Theme.text-faint;
                         fill: Theme.surface;
                     }
@@ -621,6 +631,24 @@ component SidebarRow inherits Rectangle {
 
 // Custom slider: themed, keyboard-operable (Left/Right), fires `edited` only on
 // user input.
+// Draw behind the handle, leaving the full track clickable.
+component NeutralMark inherits Rectangle {
+    in property <float> minimum;
+    in property <float> maximum;
+    in property <float> neutral;
+    in property <length> handle-width;
+    Rectangle {
+        width: Theme.focus-width + Theme.hairline;
+        height: Theme.slider-track + 2 * Theme.space-2xs;
+        x: (root.handle-width - self.width) / 2
+            + (root.width - root.handle-width) * ((root.neutral - root.minimum) / (root.maximum - root.minimum));
+        y: (root.height - self.height) / 2;
+        background: Theme.text;
+        border-color: Theme.bg;
+        border-width: Theme.hairline;
+    }
+}
+
 component ThemedSlider inherits Rectangle {
     in property <float> minimum: 0.0;
     in property <float> maximum: 1.0;
@@ -670,6 +698,13 @@ component ThemedSlider inherits Rectangle {
         height: Theme.slider-track;
         border-radius: Theme.radius-pill;
         background: Theme.accent;
+    }
+
+    NeutralMark {
+        minimum: root.minimum;
+        maximum: root.maximum;
+        neutral: 1.0;
+        handle-width: Theme.slider-handle;
     }
 
     // Handle
@@ -758,6 +793,7 @@ component SliderRow inherits HorizontalLayout {
     }
 
     ThemedSlider {
+        accessible-label: root.label;
         minimum: root.minimum;
         maximum: root.maximum;
         step: (root.maximum - root.minimum) / 24;
@@ -785,6 +821,7 @@ component BigBar inherits VerticalLayout {
     in property <float> minimum: 0.0;
     in property <float> maximum: 1.0;
     in property <bool> percent: false;
+    in property <float> neutral;
     in-out property <float> value;
     callback edited();
 
@@ -800,6 +837,7 @@ component BigBar inherits VerticalLayout {
         : "\{root.sign}\{root.whole}.\{root.frac < 10 ? "0" : ""}\{root.frac}";
 
     accessible-role: slider;
+    accessible-label: root.label;
     accessible-value: root.shown;
     accessible-value-minimum: root.minimum;
     accessible-value-maximum: root.maximum;
@@ -861,6 +899,13 @@ component BigBar inherits VerticalLayout {
             background: root.fill;
             border-width: Theme.hairline;
             border-color: Theme.border;
+        }
+
+        NeutralMark {
+            minimum: root.minimum;
+            maximum: root.maximum;
+            neutral: root.neutral;
+            handle-width: Theme.bigbar-handle-width;
         }
 
         // Ring outside the bar so it stays visible over both gradient ends.
@@ -951,7 +996,7 @@ component CustomCard inherits Rectangle {
 
         HorizontalLayout {
             Text {
-                text: "Personalizzato";
+                text: @tr("Custom");
                 color: root.applied ? Theme.success-strong : Theme.text;
                 font-size: Theme.font-md;
                 font-weight: Theme.weight-semibold;
@@ -959,15 +1004,24 @@ component CustomCard inherits Rectangle {
                 horizontal-stretch: 1;
             }
             ActionButton {
-                text: "Reset";
+                text: @tr("Reset");
+                accessible-label: @tr("Reset custom filter");
                 compact: true;
                 clicked => { root.reset(); }
             }
         }
 
+        Text {
+            text: @tr("The mark shows the neutral value: brightness 100%, warmth 0.00, contrast and saturation 1.00. At these values Lumen does not change the color.");
+            color: Theme.text-muted;
+            font-size: Theme.font-xs;
+            wrap: word-wrap;
+        }
+
         BigBar {
-            label: "Luce";
-            caption: "più scuro ↔ più chiaro";
+            label: @tr("Brightness");
+            neutral: 1.0;
+            caption: @tr("darker ↔ brighter");
             fill: Theme.bigbar-light;
             minimum: 0.30;
             maximum: 1.50;
@@ -977,8 +1031,9 @@ component CustomCard inherits Rectangle {
         }
 
         BigBar {
-            label: "Calore";
-            caption: "freddo ↔ caldo";
+            label: @tr("Warmth");
+            neutral: 0.0;
+            caption: @tr("cool ↔ warm");
             fill: Theme.bigbar-warmth;
             minimum: -1.00;
             maximum: 1.00;
@@ -997,7 +1052,7 @@ component CustomCard inherits Rectangle {
                 border-color: Theme.focus;
 
                 accessible-role: button;
-                accessible-label: "Avanzate: contrasto e saturazione";
+                accessible-label: @tr("Advanced: contrast and saturation");
                 accessible-action-default => {
                     root.advanced-open = !root.advanced-open;
                 }
@@ -1009,14 +1064,14 @@ component CustomCard inherits Rectangle {
 
                     Text {
                         horizontal-stretch: 1;
-                        text: "Avanzate: contrasto e saturazione";
+                        text: @tr("Advanced: contrast and saturation");
                         color: Theme.text;
                         font-size: Theme.font-sm;
                         vertical-alignment: center;
                         overflow: elide;
                     }
                     Text {
-                        text: root.advanced-open ? "Nascondi" : "Mostra";
+                        text: root.advanced-open ? @tr("Hide") : @tr("Show");
                         color: Theme.text-muted;
                         font-size: Theme.font-sm;
                         vertical-alignment: center;
@@ -1051,14 +1106,14 @@ component CustomCard inherits Rectangle {
                 spacing: Theme.space-xs;
 
                 SliderRow {
-                    label: "Contrasto";
+                    label: @tr("Contrast");
                     minimum: 0.50;
                     maximum: 1.80;
                     value <=> root.contrast;
                     edited => { root.edited(); }
                 }
                 SliderRow {
-                    label: "Saturazione";
+                    label: @tr("Saturation");
                     minimum: 0.00;
                     maximum: 1.80;
                     value <=> root.saturation;
@@ -1084,7 +1139,7 @@ component CustomCard inherits Rectangle {
 // ---------------------------------------------------------------------------
 
 export component MainWindow inherits Window {
-    title: "Lumen — filtri per finestra";
+    title: @tr("Lumen — window filters");
     preferred-width: 1040px;
     preferred-height: 720px;
     min-width: 840px;
@@ -1102,6 +1157,7 @@ export component MainWindow inherits Window {
     in property <string> selected-title;
     in property <image> selected-icon;
     in property <string> selected-detail;
+    in property <string> window-effect;
     in property <string> selected-filter;
     in property <bool> has-filter: false;
 
@@ -1129,7 +1185,9 @@ export component MainWindow inherits Window {
     in property <bool> can-apply: false;
     in property <string> status;
     in property <string> error;
+    in-out property <int> language-index;
 
+    callback language-changed(int);
     callback refresh();
     callback select-active();
     callback select-window(string);
@@ -1251,7 +1309,7 @@ export component MainWindow inherits Window {
                             overflow: elide;
                         }
                         Text {
-                            text: "Filtri per finestra";
+                            text: @tr("Window filters");
                             color: Theme.text-muted;
                             font-size: Theme.font-xs;
                             overflow: elide;
@@ -1262,9 +1320,9 @@ export component MainWindow inherits Window {
                     if root.filters.length > 0 || root.system-preset != "" : VerticalLayout {
                         alignment: center;
                         ActionButton {
-                            text: "Reset";
+                            text: @tr("Reset");
                             compact: true;
-                            accessible-label: "Rimuovi tutti i filtri";
+                            accessible-label: @tr("Remove all filters");
                             clicked => { root.clear-filters(); }
                         }
                     }
@@ -1298,7 +1356,7 @@ export component MainWindow inherits Window {
 
                                 Text {
                                     width: 112px;
-                                    text: root.trial-paused ? "in pausa" : root.trial-text;
+                                    text: root.trial-paused ? @tr("paused") : root.trial-text;
                                     color: root.trial-paused ? Theme.text-muted : Theme.warning;
                                     font-size: Theme.font-sm;
                                     font-weight: Theme.weight-semibold;
@@ -1306,13 +1364,13 @@ export component MainWindow inherits Window {
                                     overflow: elide;
                                 }
                                 ActionButton {
-                                    text: "Tieni";
+                                    text: @tr("Keep");
                                     variant: "primary";
                                     compact: true;
                                     clicked => { root.keep(); }
                                 }
                                 ActionButton {
-                                    text: "Annulla";
+                                    text: @tr("Cancel");
                                     compact: true;
                                     clicked => { root.revert(); }
                                 }
@@ -1379,7 +1437,7 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         alignment: center;
                         ActionButton {
-                            text: "Riprova";
+                            text: @tr("Retry");
                             clicked => { root.retry(); }
                         }
                     }
@@ -1408,7 +1466,7 @@ export component MainWindow inherits Window {
                             spacing: Theme.space-sm;
 
                             SectionTitle {
-                                text: "Finestre";
+                                text: @tr("Windows");
                             }
                             Text {
                                 horizontal-stretch: 1;
@@ -1439,7 +1497,7 @@ export component MainWindow inherits Window {
                                 vertical-alignment: center;
                                 selection-background-color: Theme.accent-soft;
                                 selection-foreground-color: Theme.text;
-                                accessible-placeholder-text: "Cerca classe o titolo";
+                                accessible-placeholder-text: @tr("Search class or title");
                                 edited => { root.search-changed(); }
                             }
 
@@ -1448,7 +1506,7 @@ export component MainWindow inherits Window {
                                 y: 0px;
                                 width: parent.width - Theme.space-md * 2;
                                 height: parent.height;
-                                text: "Cerca classe o titolo";
+                                text: @tr("Search class or title");
                                 color: Theme.text-faint;
                                 font-size: Theme.font-sm;
                                 vertical-alignment: center;
@@ -1530,8 +1588,8 @@ export component MainWindow inherits Window {
                                 width: parent.width - Theme.space-md * 2;
                                 height: Theme.text-2-lines;
                                 text: root.search != ""
-                                    ? "Nessuna finestra corrisponde alla ricerca."
-                                    : "Nessuna finestra disponibile.";
+                                    ? @tr("No windows match your search.")
+                                    : @tr("No windows available.");
                                 color: Theme.text-faint;
                                 font-size: Theme.font-sm;
                                 wrap: word-wrap;
@@ -1604,11 +1662,11 @@ export component MainWindow inherits Window {
                                 alignment: center;
 
                                 ActionButton {
-                                    text: root.system-selected ? "Rimuovi sistema" : "Reset finestra";
+                                    text: root.system-selected ? @tr("Remove system filter") : @tr("Reset window");
                                     compact: true;
                                     accessible-label: root.system-selected
-                                        ? "Rimuovi l'effetto di sistema"
-                                        : "Rimuovi il filtro dalla finestra selezionata";
+                                        ? @tr("Remove the system filter")
+                                        : @tr("Remove the filter from the selected window");
                                     clicked => {
                                         if (root.system-selected) {
                                             root.remove-system();
@@ -1620,11 +1678,18 @@ export component MainWindow inherits Window {
                             }
                         }
 
+                        if root.window-effect != "" : Text {
+                            text: root.window-effect;
+                            color: Theme.text-muted;
+                            font-size: Theme.font-sm;
+                            wrap: word-wrap;
+                        }
+
                         if root.system-selected : VerticalLayout {
                             spacing: Theme.space-2xs;
 
                             Text {
-                                text: "Taratura Hyprland";
+                                text: @tr("Hyprland calibration");
                                 color: Theme.text;
                                 font-size: Theme.font-sm;
                                 font-weight: Theme.weight-semibold;
@@ -1658,7 +1723,7 @@ export component MainWindow inherits Window {
                                 padding-top: Theme.space-md;
 
                                 Text {
-                                    text: "Nessuna finestra selezionata";
+                                    text: @tr("No window selected");
                                     color: Theme.text;
                                     font-size: Theme.font-xl;
                                     font-weight: Theme.weight-semibold;
@@ -1666,7 +1731,7 @@ export component MainWindow inherits Window {
                                 }
                                 Text {
                                     height: Theme.text-2-lines;
-                                    text: "Scegli una finestra dalla lista.";
+                                    text: @tr("Choose a window from the list.");
                                     color: Theme.text-muted;
                                     font-size: Theme.font-sm;
                                     wrap: word-wrap;
@@ -1679,7 +1744,7 @@ export component MainWindow inherits Window {
                                 spacing: Theme.space-sm;
 
                                 SectionTitle {
-                                    text: "Preset";
+                                    text: @tr("Presets");
                                 }
 
                                 grid := Rectangle {
@@ -1718,7 +1783,7 @@ export component MainWindow inherits Window {
                                         y: 0px;
                                         width: parent.width - Theme.space-md * 2;
                                         height: parent.height;
-                                        text: "Nessun preset disponibile: carica il plugin Hyprland.";
+                                        text: @tr("No presets available. Load the Hyprland plugin.");
                                         color: Theme.text-muted;
                                         font-size: Theme.font-sm;
                                         vertical-alignment: center;
@@ -1780,14 +1845,23 @@ export component MainWindow inherits Window {
                         vertical-alignment: center;
                         overflow: elide;
                     }
-                    Text {
+                    if !root.narrow : Text {
                         horizontal-stretch: 0;
-                        text: root.narrow
-                            ? "Digita per cercare · Esc cancella la ricerca"
-                            : "Digita per cercare · Esc cancella la ricerca · Ctrl+Enter applica · Ctrl+R aggiorna · ↑↓ finestre";
+                        text: @tr("Type to search · Esc clears · Ctrl+Enter applies · Ctrl+R refreshes · ↑↓ windows");
                         color: Theme.text-faint;
                         font-size: Theme.font-xs;
                         vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+
+                        ComboBox {
+                            model: [@tr("System language"), "Italiano", "English"];
+                            current-index <=> root.language-index;
+                            accessible-label: @tr("Language");
+                            selected => { root.language-changed(self.current-index); }
+                        }
                     }
                 }
             }

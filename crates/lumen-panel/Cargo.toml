@@ -8,6 +8,7 @@ description = "Portable Slint panel for per-window Lumen filters."
 [dependencies]
 lumen-core = { path = "../lumen-core" }
 lumen-linux = { path = "../lumen-linux" }
+sys-locale = "0.3"
 slint = { version = "1.19", default-features = false, features = [
     "std",
     "backend-winit",
@@ -17,6 +18,7 @@ slint = { version = "1.19", default-features = false, features = [
 ] }
 
 [build-dependencies]
+rspolib = "0.1.2"
 slint-build = "1.19"
 
 [lints]

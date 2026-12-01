@@ -12,6 +12,7 @@ use lumen_linux::hyprland::{FilterParams, HyprlandScreenShader, HyprlandSystemSt
 
 use crate::app_names::AppNames;
 use crate::backend::{ActiveFilter, FilterBackend, HyprlandBackend, WindowEntry};
+use crate::i18n::{Language, Notice, Preference};
 
 /// Fixed trial duration used by the panel.
 pub const TRIAL_SECONDS: u64 = 6;
@@ -67,8 +68,10 @@ pub struct PanelState {
     initial_active: Option<String>,
     pending: Option<PendingTrial>,
     search: String,
-    status: String,
-    error: Option<String>,
+    status: Notice,
+    error: Option<Notice>,
+    language_preference: Preference,
+    language: Language,
     custom_params: FilterParams,
     params_dirty: bool,
     trial_restart_pending: bool,
@@ -80,6 +83,7 @@ pub struct PanelState {
 impl PanelState {
     /// Creates the state, loads the plugin and performs the first refresh.
     pub fn new(initial_active: Option<String>) -> Self {
+        let language_preference = Preference::load();
         let mut state = Self {
             backend: Box::new(HyprlandBackend::new()),
             app_names: AppNames::new(),
@@ -101,8 +105,10 @@ impl PanelState {
             initial_active,
             pending: None,
             search: String::new(),
-            status: String::from("Pronto."),
+            status: Notice::new("Ready."),
             error: None,
+            language_preference,
+            language: language_preference.language(),
             custom_params: FilterParams::NEUTRAL,
             params_dirty: false,
             trial_restart_pending: false,
@@ -221,12 +227,28 @@ impl PanelState {
 
     /// Status line shown in the footer.
     pub fn status(&self) -> &str {
-        &self.status
+        self.status.render(self.language())
     }
 
     /// Last error, if any.
     pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
+        self.error.as_ref().map(|error| error.render(self.language()))
+    }
+
+    pub const fn language(&self) -> Language {
+        self.language
+    }
+
+    pub const fn language_preference(&self) -> Preference {
+        self.language_preference
+    }
+
+    pub fn set_language(&mut self, preference: Preference) {
+        self.language_preference = preference;
+        self.language = preference.language();
+        if let Err(err) = preference.save() {
+            self.set_error("Could not save language preference", err);
+        }
     }
 
     /// Updates the search query.
@@ -243,7 +265,7 @@ impl PanelState {
     pub fn refresh_all(&mut self) {
         self.error = None;
         if let Err(err) = self.backend.ensure_ready() {
-            self.set_error("Plugin non disponibile", err);
+            self.set_error("Plugin unavailable", err);
         }
         self.refresh_windows();
         self.refresh_active();
@@ -251,7 +273,9 @@ impl PanelState {
         self.refresh_filters();
         self.refresh_system();
         self.refresh_screen_shader();
-        self.sync_custom_from_selection();
+        if !self.params_dirty && !self.trial_restart_pending {
+            self.sync_custom_from_selection();
+        }
         self.last_refresh = Instant::now();
     }
 
@@ -274,14 +298,12 @@ impl PanelState {
         };
         self.system_selected = false;
         self.selected_address = Some(window.address.clone());
-        if let Some(filter) = self.filter_for(&window.address).cloned() {
-            self.selected_preset = Some(filter.preset);
-            if let Some(params) = filter.params {
-                self.custom_params = params;
-            }
+        if let Some(filter) = self.filter_for(&window.address) {
+            self.selected_preset = Some(filter.preset.clone());
         }
         self.params_dirty = false;
         self.trial_restart_pending = false;
+        self.sync_custom_from_selection();
     }
 
     /// Selects the global system target.
@@ -293,7 +315,7 @@ impl PanelState {
         self.params_dirty = false;
         self.trial_restart_pending = false;
         self.selected_preset = (!self.system.preset.is_empty()).then(|| self.system.preset.clone());
-        self.custom_params = self.system.params.unwrap_or(FilterParams::NEUTRAL);
+        self.sync_custom_from_selection();
     }
 
     /// Selects the previous or next window in the filtered list.
@@ -346,7 +368,7 @@ impl PanelState {
     /// Applies the selected preset or custom parameters.
     pub fn apply_selected(&mut self) {
         let Some(preset) = self.selected_preset.clone() else {
-            self.status = "Seleziona un preset.".to_owned();
+            self.status = Notice::new("Select a preset.");
             return;
         };
 
@@ -364,13 +386,13 @@ impl PanelState {
                     self.trial_restart_pending = false;
                     self.refresh_system();
                 }
-                Err(err) => self.set_error("Applicazione effetto di sistema", err),
+                Err(err) => self.set_error("Could not apply system filter", err),
             }
             return;
         }
 
         let Some(window) = self.selected_window().cloned() else {
-            self.status = "Seleziona una finestra.".to_owned();
+            self.status = Notice::new("Select a window.");
             return;
         };
 
@@ -392,7 +414,7 @@ impl PanelState {
                 self.trial_restart_pending = false;
                 self.refresh_filters();
             }
-            Err(err) => self.set_error("Applicazione filtro", err),
+            Err(err) => self.set_error("Could not apply filter", err),
         }
     }
 
@@ -405,8 +427,18 @@ impl PanelState {
         self.last_param_change = Instant::now();
     }
 
-    /// Restores the neutral custom parameters.
+    /// Removes a window's custom override or resets the sliders to neutral.
     pub fn reset_custom(&mut self) {
+        self.params_dirty = false;
+        self.trial_restart_pending = false;
+
+        if !self.system_selected && self.custom_active()
+            && let Some(address) = self.selected_address.clone()
+        {
+            self.remove_filter(&address);
+            return;
+        }
+
         self.custom_params = FilterParams::NEUTRAL;
         if self.custom_active() {
             self.params_dirty = true;
@@ -430,16 +462,12 @@ impl PanelState {
         };
         match result {
             Ok(()) => {
-                self.status = if target_system {
-                    format!(
-                        "Effetto di sistema '{}' mantenuto.",
-                        preset_label(&pending.preset)
-                    )
-                } else {
-                    format!("Filtro '{}' mantenuto.", preset_label(&pending.preset))
-                };
+                let message = if target_system { "System filter {0} kept." } else { "Filter {0} kept." };
+                self.status = Notice::translated(|language| {
+                    language.format(message, &[preset_label(language, &pending.preset)])
+                });
             }
-            Err(err) => self.set_error("Conferma filtro", err),
+            Err(err) => self.set_error("Could not keep filter", err),
         }
         if target_system {
             self.refresh_system();
@@ -462,13 +490,13 @@ impl PanelState {
         };
         match result {
             Ok(()) => {
-                self.status = if target_system {
-                    "Effetto di sistema annullato.".to_owned()
+                self.status = Notice::new(if target_system {
+                    "System filter canceled."
                 } else {
-                    "Filtro annullato.".to_owned()
-                };
+                    "Filter canceled."
+                });
             }
-            Err(err) => self.set_error("Annullamento filtro", err),
+            Err(err) => self.set_error("Could not cancel filter", err),
         }
         if target_system {
             self.refresh_system();
@@ -490,10 +518,10 @@ impl PanelState {
                     self.params_dirty = false;
                     self.trial_restart_pending = false;
                 }
-                self.status = "Filtro rimosso.".to_owned();
+                self.status = Notice::new("Filter removed.");
                 self.refresh_filters();
             }
-            Err(err) => self.set_error("Rimozione filtro", err),
+            Err(err) => self.set_error("Could not remove filter", err),
         }
     }
 
@@ -510,10 +538,10 @@ impl PanelState {
                     self.params_dirty = false;
                     self.trial_restart_pending = false;
                 }
-                self.status = "Effetto di sistema rimosso.".to_owned();
+                self.status = Notice::new("System filter removed.");
                 self.refresh_system();
             }
-            Err(err) => self.set_error("Rimozione effetto di sistema", err),
+            Err(err) => self.set_error("Could not remove system filter", err),
         }
     }
 
@@ -544,17 +572,17 @@ impl PanelState {
                         self.params_dirty = false;
                         self.trial_restart_pending = false;
                     }
-                    self.status = "Effetto di sistema spento.".to_owned();
+                    self.status = Notice::new("System filter turned off.");
                     self.refresh_system();
                 }
-                Err(err) => self.set_error("Spegnimento effetto di sistema", err),
+                Err(err) => self.set_error("Could not turn off system filter", err),
             }
             return;
         }
 
         if self.system.preset.is_empty() {
             self.select_system();
-            self.status = "Seleziona un preset per il sistema.".to_owned();
+            self.status = Notice::new("Select a system preset.");
             return;
         }
 
@@ -563,12 +591,14 @@ impl PanelState {
                 self.cancel_window_trial();
                 let preset = self.system.preset.clone();
                 self.begin_system_trial(&preset);
-                self.status = format!("Effetto di sistema '{}' attivato.", preset_label(&preset));
+                self.status = Notice::translated(|language| {
+                    language.format("System filter {0} enabled.", &[preset_label(language, &preset)])
+                });
                 self.params_dirty = false;
                 self.trial_restart_pending = false;
                 self.refresh_system();
             }
-            Err(err) => self.set_error("Attivazione effetto di sistema", err),
+            Err(err) => self.set_error("Could not turn on system filter", err),
         }
     }
 
@@ -581,12 +611,12 @@ impl PanelState {
                 self.pending = None;
                 self.params_dirty = false;
                 self.trial_restart_pending = false;
-                self.status = "Tutti i filtri rimossi.".to_owned();
+                self.status = Notice::new("All filters removed.");
                 self.refresh_filters();
                 self.refresh_system();
             }
-            (Err(err), _) => self.set_error("Rimozione filtri", err),
-            (_, Err(err)) => self.set_error("Rimozione effetto di sistema", err),
+            (Err(err), _) => self.set_error("Could not remove filters", err),
+            (_, Err(err)) => self.set_error("Could not remove system filter", err),
         }
     }
 
@@ -597,6 +627,7 @@ impl PanelState {
     /// usage low while the window is covered or on another workspace.
     pub fn tick(&mut self) -> bool {
         let mut refresh = false;
+        let previous_error = self.error.clone();
 
         if self.trial_restart_pending {
             self.maybe_restart_custom_trial();
@@ -613,7 +644,7 @@ impl PanelState {
         {
             // Only the plugin expires system trials. Repaint the full UI when
             // a rollback or an external action removes the pending trial.
-            self.refresh_system();
+            refresh |= self.refresh_system();
             refresh |= self.pending.is_none();
         }
         if self.pending.is_some() {
@@ -635,7 +666,7 @@ impl PanelState {
             refresh |= changed;
         }
 
-        refresh
+        refresh || self.error != previous_error
     }
 
     fn matches_search(&self, window: &WindowEntry) -> bool {
@@ -643,7 +674,10 @@ impl PanelState {
     }
 
     fn set_error(&mut self, context: &str, err: impl std::fmt::Display) {
-        self.error = Some(format!("{context}: {err}"));
+        let detail = err.to_string();
+        self.error = Some(Notice::translated(|language| {
+            format!("{}: {detail}", language.tr(context))
+        }));
     }
 
     fn refresh_windows(&mut self) {
@@ -659,7 +693,7 @@ impl PanelState {
                 }
                 self.windows = windows;
             }
-            Err(err) => self.set_error("Lista finestre", err),
+            Err(err) => self.set_error("Could not list windows", err),
         }
     }
 
@@ -668,6 +702,11 @@ impl PanelState {
         let previous_selected = self.selected_address.clone();
         match self.backend.active_window() {
             Ok(active) => {
+                if self.active_address.as_deref().is_some_and(|address| {
+                    !self.windows.iter().any(|window| window.address == address)
+                }) {
+                    self.active_address = None;
+                }
                 if let Some(active) = active.as_ref()
                     && !is_panel_window(active)
                     && self.windows.iter().any(|window| window.address == active.address)
@@ -690,13 +729,13 @@ impl PanelState {
                     self.selected_address = self
                         .active_address
                         .clone()
-                        .or_else(|| self.initial_active.clone())
                         .or_else(|| self.windows.first().map(|window| window.address.clone()));
                     self.params_dirty = false;
                     self.trial_restart_pending = false;
+                    self.sync_custom_from_selection();
                 }
             }
-            Err(err) => self.set_error("Finestra attiva", err),
+            Err(err) => self.set_error("Could not read focused window", err),
         }
         self.active_address != previous_active || self.selected_address != previous_selected
     }
@@ -715,7 +754,7 @@ impl PanelState {
                     self.trial_restart_pending = false;
                 }
             }
-            Err(err) => self.set_error("Preset", err),
+            Err(err) => self.set_error("Could not list presets", err),
         }
     }
 
@@ -729,10 +768,13 @@ impl PanelState {
                     return false;
                 }
                 self.filters = filters;
+                if !self.system_selected && !self.params_dirty && !self.trial_restart_pending {
+                    self.sync_custom_from_selection();
+                }
                 true
             }
             Err(err) => {
-                self.set_error("Filtri attivi", err);
+                self.set_error("Could not list active filters", err);
                 false
             }
         }
@@ -742,18 +784,17 @@ impl PanelState {
         let state = match self.backend.system_state() {
             Ok(state) => state,
             Err(err) => {
-                self.set_error("Stato effetto di sistema", err);
+                self.set_error("Could not read system filter state", err);
                 return false;
             }
         };
-        let changed = state != self.system;
+        // Countdown ticks update the trial properties independently. Do not
+        // rebuild the panel's models just because the remaining time changed.
+        let changed = state.active != self.system.active
+            || state.confirmed != self.system.confirmed
+            || state.preset != self.system.preset
+            || state.params != self.system.params;
         self.system = state;
-
-        if self.system_selected && !self.params_dirty
-            && let Some(params) = self.system.params
-        {
-            self.custom_params = params;
-        }
 
         if self.system.trial_pending() {
             let deadline = Instant::now()
@@ -773,7 +814,7 @@ impl PanelState {
             {
                 self.pending = Some(PendingTrial {
                     target: TrialTarget::System,
-                    label: "Tutto il sistema".to_owned(),
+                    label: String::new(),
                     preset: self.system.preset.clone(),
                     deadline,
                 });
@@ -786,7 +827,11 @@ impl PanelState {
             self.pending = None;
             self.params_dirty = false;
             self.trial_restart_pending = false;
-            self.status = "Trial di sistema terminato.".to_owned();
+            self.status = Notice::new("System trial ended.");
+        }
+
+        if changed && self.system_selected && !self.params_dirty && !self.trial_restart_pending {
+            self.sync_custom_from_selection();
         }
 
         changed
@@ -803,21 +848,14 @@ impl PanelState {
     }
 
     fn sync_custom_from_selection(&mut self) {
-        if self.system_selected {
-            if let Some(params) = self.system.params {
-                self.custom_params = params;
-            }
-            return;
-        }
-        let Some(params) = self
-            .selected_address
-            .as_deref()
-            .and_then(|address| self.filter_for(address))
-            .and_then(|filter| filter.params)
-        else {
-            return;
+        let params = if self.system_selected {
+            self.system.params
+        } else {
+            self.selected_window()
+                .and_then(|window| self.filter_for(&window.address))
+                .and_then(|filter| filter.params)
         };
-        self.custom_params = params;
+        self.custom_params = params.unwrap_or(FilterParams::NEUTRAL);
     }
 
     fn begin_window_trial(&mut self, window: &WindowEntry, preset: &str) {
@@ -830,7 +868,9 @@ impl PanelState {
             preset: preset.to_owned(),
             deadline,
         });
-        self.status = format!("Trial '{}' su {}.", preset_label(preset), window.label());
+        self.status = Notice::translated(|language| {
+            language.format("Testing {0} on {1}.", &[preset_label(language, preset), &window.label()])
+        });
     }
 
     fn begin_system_trial(&mut self, preset: &str) {
@@ -839,14 +879,13 @@ impl PanelState {
             .unwrap_or_else(Instant::now);
         self.pending = Some(PendingTrial {
             target: TrialTarget::System,
-            label: "Tutto il sistema".to_owned(),
+            label: String::new(),
             preset: preset.to_owned(),
             deadline,
         });
-        self.status = format!(
-            "Trial '{}' su tutto il sistema.",
-            preset_label(preset)
-        );
+        self.status = Notice::translated(|language| {
+            language.format("Testing {0} system-wide.", &[preset_label(language, preset)])
+        });
     }
 
     fn cancel_window_trial_except(&mut self, address: &str) {
@@ -907,8 +946,8 @@ impl PanelState {
         let result = self.backend.clear(Some(address));
         self.pending = None;
         match result {
-            Ok(()) => self.status = "Trial scaduto: filtro rimosso.".to_owned(),
-            Err(err) => self.set_error("Rimozione trial", err),
+            Ok(()) => self.status = Notice::new("Trial expired: filter removed."),
+            Err(err) => self.set_error("Could not remove trial filter", err),
         }
         self.refresh_filters();
     }
@@ -959,7 +998,7 @@ impl PanelState {
                 Err(err) => {
                     self.trial_restart_pending = false;
                     self.params_dirty = false;
-                    self.set_error("Applicazione filtro personalizzato", err);
+                    self.set_error("Could not apply custom filter", err);
                 }
             }
             return;
@@ -1012,7 +1051,7 @@ impl PanelState {
             Err(err) => {
                 self.trial_restart_pending = false;
                 self.params_dirty = false;
-                self.set_error("Applicazione filtro personalizzato", err);
+                self.set_error("Could not apply custom filter", err);
                 false
             }
         }
@@ -1028,12 +1067,20 @@ impl PanelState {
 }
 
 /// Human-readable preset name.
-pub fn preset_label(name: &str) -> &str {
-    if name == CUSTOM_PRESET {
-        "Personalizzato"
-    } else {
-        name
-    }
+pub fn preset_label(language: Language, name: &str) -> &str {
+    let label = match name {
+        "neutral" => "Neutral",
+        "night" => "Night",
+        "ultradark" => "Ultra dark",
+        "ereader" => "Reading",
+        "shadow" => "Lift shadows",
+        "invert" => "Invert colors",
+        "crt" => "CRT",
+        "comic" => "Comic",
+        CUSTOM_PRESET => "Custom",
+        _ => name,
+    };
+    language.tr(label)
 }
 
 fn is_panel_window(window: &WindowEntry) -> bool {
@@ -1042,4 +1089,5 @@ fn is_panel_window(window: &WindowEntry) -> bool {
         || window
             .title
             .contains("Lumen — filtri per finestra")
+        || window.title.contains("Lumen — window filters")
 }
