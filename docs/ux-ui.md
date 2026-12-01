@@ -32,6 +32,9 @@ dell’app originale.
    quei valori con un nome. Il preset salvato compare nel tab **I tuoi** e si
    applica con lo stesso trial, a una finestra o al sistema. I due tab
    riservano la stessa altezza, quindi la card Personalizzato resta ferma.
+8. Nel tab **I tuoi**, la **×** elimina un preset dopo conferma. Se il preset
+   era attivo, il filtro resta applicato e torna a chiamarsi
+   **Personalizzato**.
 8. I filtri restano indicati dal badge nella lista finestre e dal bordo
    verde del preset; **Reset** nella barra del titolo rimuove finestre e
    sistema.

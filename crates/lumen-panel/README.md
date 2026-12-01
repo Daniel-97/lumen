@@ -22,6 +22,8 @@ Il pannello:
   (`Ghostty`) e nella relativa icona, leggendo `.desktop` e temi icone XDG,
   Flatpak e Snap;
 - mostra i preset come tessere con miniature segnaposto disegnate in Slint;
+  le miniature dei preset utente derivano dai quattro parametri salvati
+  (luce, calore, contrasto, saturazione), così si distinguono a colpo d’occhio;
 - il pulsante **Salva preset** nella card **Personalizzato** salva luce,
   calore, contrasto e saturazione con un nome scelto dall’utente. I preset
   salvati vivono in `$XDG_CONFIG_HOME/lumen/presets.json` (al massimo 32) e
@@ -29,8 +31,9 @@ Il pannello:
   I tuoi**. Dopo il salvataggio il pannello passa a **I tuoi**; un puntino sul
   tab nascosto segnala il gruppo del filtro attivo. I due tab condividono la
   stessa altezza della griglia, così la card **Personalizzato** non si sposta
-  cambiando gruppo. Salvare non applica né conferma alcun filtro;
-  l’eliminazione dalla UI non è ancora disponibile;
+  cambiando gruppo. La **×** su una tessera elimina il preset dopo conferma;
+  se era attivo, il filtro resta applicato come **Personalizzato**. Salvare
+  non applica né conferma alcun filtro;
 - in cima alla sidebar offre il bersaglio **Tutto il sistema**, con badge del
   preset e interruttore on/off nella stessa riga. L’interruttore riattiva
   l’ultimo preset di sistema; se non ce n’è uno, apre il bersaglio per

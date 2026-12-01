@@ -1,12 +1,13 @@
 # Handoff — Preset salvati dall’utente
 
-Stato: implementato il 2026-12-01. Eliminazione dalla UI rimandata a un
-passaggio successivo.
+Stato: implementato il 2026-12-01, inclusa l’eliminazione con conferma.
 Data: 2026-12-01.
 
 Aggiornamento post-implementazione: la griglia unica è stata separata in due
 tab, **Predefiniti** e **I tuoi**, con auto-passaggio a **I tuoi** dopo il
 salvataggio. Il pulsante **Salva preset** vive nella card **Personalizzato**.
+Le tessere utente hanno un’anteprima derivata dai parametri e una **×** per
+l’eliminazione con conferma.
 
 ## Stato di partenza
 
@@ -362,8 +363,6 @@ Controllare anche che salvare durante un trial non invii `confirm` al plugin.
 
 ## Fuori scope
 
-- Eliminazione dalla UI: il file resta modificabile a mano. Consigliata come
-  seguito, con una “×” sulle tessere utente e conferma.
 - Import/export di preset.
 - Preset per classe/app o per desktop.
 - Sincronizzazione tra macchine.

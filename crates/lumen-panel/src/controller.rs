@@ -96,6 +96,8 @@ pub struct PanelState {
     selected_preset: Option<String>,
     preset_dialog_open: bool,
     preset_dialog_error: Option<Notice>,
+    preset_delete_target: Option<String>,
+    preset_delete_error: Option<Notice>,
     filters: Vec<ActiveFilter>,
     initial_active: Option<String>,
     pending: Option<PendingTrial>,
@@ -141,6 +143,8 @@ impl PanelState {
             selected_preset: None,
             preset_dialog_open: false,
             preset_dialog_error: None,
+            preset_delete_target: None,
+            preset_delete_error: None,
             filters: Vec::new(),
             initial_active,
             pending: None,
@@ -387,6 +391,8 @@ impl PanelState {
         if self.selected_window().is_none() && !self.system_selected {
             return;
         }
+        self.preset_delete_target = None;
+        self.preset_delete_error = None;
         self.preset_dialog_error = None;
         self.preset_dialog_open = true;
     }
@@ -426,6 +432,123 @@ impl PanelState {
         self.status = Notice::translated(|language| {
             language.format("Preset {0} saved.", &[&preset.name])
         });
+    }
+
+    /// Opens the delete confirmation for a saved preset.
+    pub fn request_delete_preset(&mut self, id: &str) {
+        if self.user_presets.iter().any(|preset| preset.id == id) {
+            self.preset_dialog_open = false;
+            self.preset_dialog_error = None;
+            self.preset_delete_target = Some(id.to_owned());
+            self.preset_delete_error = None;
+        }
+    }
+
+    /// Closes the delete confirmation without removing anything.
+    pub fn cancel_delete_preset(&mut self) {
+        self.preset_delete_target = None;
+        self.preset_delete_error = None;
+    }
+
+    /// Removes the pending preset from the library.
+    ///
+    /// An active filter is left applied and becomes `custom`; deleting a
+    /// library entry never changes what is on screen.
+    pub fn confirm_delete_preset(&mut self) {
+        let Some(target) = self.preset_delete_target.clone() else {
+            return;
+        };
+        let Some(saved) = self
+            .user_presets
+            .iter()
+            .find(|preset| preset.id == target)
+            .cloned()
+        else {
+            self.preset_delete_target = None;
+            return;
+        };
+
+        let mut updated = self.user_presets.clone();
+        updated.retain(|preset| preset.id != target);
+        if let Err(err) = presets::save(&updated) {
+            self.preset_delete_error = Some(Notice::translated(|language| {
+                language.format("Could not delete preset: {0}", &[&err.to_string()])
+            }));
+            return;
+        }
+
+        self.user_presets = updated;
+        self.preset_delete_target = None;
+        self.preset_delete_error = None;
+        if self.selected_preset.as_deref() == Some(target.as_str()) {
+            self.selected_preset = Some(CUSTOM_PRESET.to_owned());
+        }
+        self.status = Notice::translated(|language| {
+            language.format("Preset {0} deleted.", &[&saved.name])
+        });
+    }
+
+    /// True while the delete confirmation is open.
+    pub const fn preset_delete_visible(&self) -> bool {
+        self.preset_delete_target.is_some()
+    }
+
+    /// Question shown in the delete confirmation.
+    pub fn preset_delete_question(&self) -> String {
+        let Some(target) = self.preset_delete_target.as_deref() else {
+            return String::new();
+        };
+        let Some(saved) = self.user_presets.iter().find(|preset| preset.id == target) else {
+            return String::new();
+        };
+        self.language
+            .format("Delete \"{0}\"?", &[&saved.name])
+    }
+
+    /// Extra explanation in the delete confirmation.
+    pub fn preset_delete_note(&self) -> String {
+        let Some(target) = self.preset_delete_target.as_deref() else {
+            return String::new();
+        };
+        let Some(saved) = self.user_presets.iter().find(|preset| preset.id == target) else {
+            return String::new();
+        };
+        let applied = self.applied_preset();
+        let active = applied.is_some_and(|preset| preset == saved.id)
+            || (applied == Some(CUSTOM_PRESET)
+                && self
+                    .applied_params()
+                    .is_some_and(|params| presets::params_match(params, saved.params)))
+            || self.preset_in_use(saved);
+        if active {
+            self.language
+                .tr("The filter stays applied as Custom.")
+                .to_owned()
+        } else {
+            self.language.tr("This cannot be undone.").to_owned()
+        }
+    }
+
+    /// Persistence error shown in the delete confirmation.
+    pub fn preset_delete_error(&self) -> Option<&str> {
+        self.preset_delete_error
+            .as_ref()
+            .map(|error| error.render(self.language()))
+    }
+
+    /// True when a saved preset's parameters are active on any target.
+    fn preset_in_use(&self, saved: &UserPreset) -> bool {
+        self.filters.iter().any(|filter| {
+            filter.preset == CUSTOM_PRESET
+                && filter
+                    .params
+                    .is_some_and(|params| presets::params_match(params, saved.params))
+        }) || (self.system.active
+            && self.system.preset == CUSTOM_PRESET
+            && self
+                .system
+                .params
+                .is_some_and(|params| presets::params_match(params, saved.params)))
     }
 
     /// True when the active custom parameters belong to a saved preset.

@@ -93,6 +93,9 @@ rinominati senza aggiornare `ui_bridge.rs`.
   verde del filtro proprio.
 - `PresetRow.user: bool` distingue i preset salvati dall’utente da quelli
   integrati del plugin.
+- `PresetRow.preview-page`, `preview-ink` e `preview-link` contengono i colori
+  di anteprima dei preset utente, calcolati dai quattro parametri; i preset
+  integrati continuano a usare `Swatch.page(name)`.
 - `MainWindow.preset-tab`, `user-preset-count`, `builtin-preset-applied` e
   `user-preset-applied` alimentano il controllo segmentato **Predefiniti /
   I tuoi**; `preset-tab-changed(int)` cambia gruppo. Il puntino sul tab
@@ -101,6 +104,11 @@ rinominati senza aggiornare `ui_bridge.rs`.
   e `preset-name` descrivono il dialogo di salvataggio;
   `open-preset-dialog()`, `save-preset(string)` e
   `cancel-preset-dialog()` sono le relative azioni.
+- `MainWindow.preset-delete-visible`, `preset-delete-question`,
+  `preset-delete-note` e `preset-delete-error` descrivono la conferma di
+  eliminazione; `request-remove-preset(string)`,
+  `confirm-delete-preset()` e `cancel-delete-preset()` sono le relative
+  azioni.
 - `MainWindow.system-selected`, `system-active` e `system-preset` descrivono
   il bersaglio globale; `select-system()`, `toggle-system()` e
   `remove-system()` sono le relative azioni.

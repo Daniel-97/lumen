@@ -366,3 +366,24 @@ msgstr "I tuoi"
 
 msgid "No saved presets. Use Save preset in Custom."
 msgstr "Nessun preset salvato. Usa Salva preset in Personalizzato."
+
+msgid "Delete preset"
+msgstr "Elimina preset"
+
+msgid "Delete \"{0}\"?"
+msgstr "Eliminare \"{0}\"?"
+
+msgid "The filter stays applied as Custom."
+msgstr "Il filtro resta applicato come Personalizzato."
+
+msgid "This cannot be undone."
+msgstr "L'operazione non può essere annullata."
+
+msgid "Preset {0} deleted."
+msgstr "Preset {0} eliminato."
+
+msgid "Could not delete preset: {0}"
+msgstr "Impossibile eliminare il preset: {0}"
+
+msgid "Delete"
+msgstr "Elimina"

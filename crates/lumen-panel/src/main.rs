@@ -7,6 +7,7 @@ mod i18n;
 mod instance;
 mod paths;
 mod presets;
+mod preview;
 mod ui_bridge;
 
 #[allow(

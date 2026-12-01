@@ -13,12 +13,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use slint::{ComponentHandle, Image, ModelRc, VecModel};
+use slint::{Color, ComponentHandle, Image, ModelRc, VecModel};
 
 use crate::controller::{preset_label, PanelState, PresetTab, TrialTarget};
 use crate::backend::WindowEntry;
 use crate::i18n::{Language, Preference};
 use crate::presets::params_match;
+use crate::preview;
 use crate::{FilterRow, MainWindow, PresetRow, WindowRow};
 
 const TICK_MS: u64 = 50;
@@ -157,6 +158,22 @@ pub fn bind(
             });
         }
     });
+    ui.on_request_remove_preset({
+        let weak = weak.clone();
+        let state = Rc::clone(&state);
+        let icons = Rc::clone(&icons);
+        move |id| {
+            run_action(&weak, &state, &icons, |_, state| {
+                state.request_delete_preset(id.as_str());
+            });
+        }
+    });
+    ui.on_confirm_delete_preset(unit_action(&weak, &state, &icons, |_, state| {
+        state.confirm_delete_preset();
+    }));
+    ui.on_cancel_delete_preset(unit_action(&weak, &state, &icons, |_, state| {
+        state.cancel_delete_preset();
+    }));
     ui.on_remove_filter({
         let weak = weak.clone();
         let state = Rc::clone(&state);
@@ -385,6 +402,10 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     ui.set_preset_dialog_visible(state.preset_dialog_open());
     ui.set_preset_dialog_error(state.preset_dialog_error().unwrap_or_default().into());
     ui.set_preset_values(state.preset_values_summary().into());
+    ui.set_preset_delete_visible(state.preset_delete_visible());
+    ui.set_preset_delete_question(state.preset_delete_question().into());
+    ui.set_preset_delete_note(state.preset_delete_note().into());
+    ui.set_preset_delete_error(state.preset_delete_error().unwrap_or_default().into());
 
     sync_trial(ui, state);
 
@@ -494,6 +515,9 @@ fn preset_rows(state: &PanelState) -> Vec<PresetRow> {
                 label: preset_label(language, preset).into(),
                 applied: applied_preset == preset.as_str(),
                 user: false,
+                preview_page: Color::from_rgb_u8(0, 0, 0),
+                preview_ink: Color::from_rgb_u8(0, 0, 0),
+                preview_link: Color::from_rgb_u8(0, 0, 0),
             })
             .collect(),
         PresetTab::User => state
@@ -504,15 +528,23 @@ fn preset_rows(state: &PanelState) -> Vec<PresetRow> {
                     || (applied_preset == "custom"
                         && applied_params
                             .is_some_and(|params| params_match(params, saved.params)));
+                let preview = preview::colors(saved.params);
                 PresetRow {
                     name: saved.id.clone().into(),
                     label: saved.name.clone().into(),
                     applied,
                     user: true,
+                    preview_page: preview_color(preview.page),
+                    preview_ink: preview_color(preview.ink),
+                    preview_link: preview_color(preview.link),
                 }
             })
             .collect(),
     }
+}
+
+fn preview_color(rgb: [u8; 3]) -> Color {
+    Color::from_rgb_u8(rgb[0], rgb[1], rgb[2])
 }
 
 fn filter_rows(state: &PanelState) -> Vec<FilterRow> {

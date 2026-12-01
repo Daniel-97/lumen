@@ -17,6 +17,9 @@ export struct PresetRow {
     label: string,
     applied: bool,
     user: bool,
+    preview-page: color,
+    preview-ink: color,
+    preview-link: color,
 }
 
 export struct FilterRow {
@@ -78,6 +81,7 @@ component PresetTile inherits Rectangle {
     in property <PresetRow> preset;
     in property <bool> applied: false;
     callback clicked();
+    callback remove();
 
     height: self.width * 10 / 16 + Theme.preset-tile-label-height + Theme.space-xs;
 
@@ -95,7 +99,7 @@ component PresetTile inherits Rectangle {
         border-color: root.applied
             ? Theme.success-strong
             : (touch.has-hover ? Theme.border-strong : Theme.border);
-        background: Swatch.page(root.preset.name);
+        background: root.preset.user ? root.preset.preview-page : Swatch.page(root.preset.name);
         clip: true;
 
         property <length> inset: self.width * 0.08;
@@ -108,28 +112,28 @@ component PresetTile inherits Rectangle {
             y: thumb.height * 0.14;
             width: thumb.width * 0.88;
             height: thumb.line-height;
-            background: Swatch.ink(root.preset.name);
+            background: root.preset.user ? root.preset.preview-ink : Swatch.ink(root.preset.name);
         }
         Rectangle {
             x: thumb.inset;
             y: thumb.height * 0.26;
             width: thumb.width * 0.80;
             height: thumb.line-height;
-            background: Swatch.ink(root.preset.name);
+            background: root.preset.user ? root.preset.preview-ink : Swatch.ink(root.preset.name);
         }
         Rectangle {
             x: thumb.inset;
             y: thumb.height * 0.38;
             width: thumb.width * 0.88;
             height: thumb.line-height;
-            background: Swatch.ink(root.preset.name);
+            background: root.preset.user ? root.preset.preview-ink : Swatch.ink(root.preset.name);
         }
         Rectangle {
             x: thumb.inset;
             y: thumb.height * 0.50;
             width: thumb.width * 0.50;
             height: thumb.line-height;
-            background: Swatch.ink(root.preset.name);
+            background: root.preset.user ? root.preset.preview-ink : Swatch.ink(root.preset.name);
         }
 
         // Link bar.
@@ -138,7 +142,7 @@ component PresetTile inherits Rectangle {
             y: thumb.height * 0.67;
             width: thumb.width * 0.30;
             height: thumb.link-height;
-            background: Swatch.link(root.preset.name);
+            background: root.preset.user ? root.preset.preview-link : Swatch.link(root.preset.name);
         }
 
         // CRT scanlines.
@@ -239,6 +243,57 @@ component PresetTile inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+
+    if root.preset.user : Rectangle {
+        x: root.width - 28px;
+        y: 6px;
+        width: 20px;
+        height: 20px;
+        border-radius: Theme.radius-pill;
+        background: remove-touch.has-hover ? Theme.danger-soft : Theme.panel-raised;
+        border-width: Theme.hairline;
+        border-color: remove-fs.has-focus ? Theme.focus : Theme.border-strong;
+        opacity: remove-fs.has-focus || remove-touch.has-hover ? 1.0 : 0.8;
+
+        accessible-role: button;
+        accessible-label: @tr("Delete preset") + " " + root.preset.label;
+        accessible-action-default => { root.remove(); }
+
+        Text {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            text: "×";
+            color: Theme.danger;
+            font-size: Theme.font-sm;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        remove-fs := FocusScope {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            focus-on-click: false;
+            key-pressed(event) => {
+                if (event.text == Key.Return || event.text == Key.Space) {
+                    root.remove();
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        remove-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                remove-fs.focus();
+                root.remove();
+            }
+        }
+    }
 }
 
 // variant: "primary" | "secondary" | "quiet" | "danger"
@@ -326,6 +381,10 @@ component ActionButton inherits Rectangle {
             }
             reject
         }
+    }
+
+    public function take-focus() {
+        fs.focus();
     }
 
     touch := TouchArea {
@@ -1323,6 +1382,10 @@ export component MainWindow inherits Window {
     in property <string> preset-dialog-error;
     in property <string> preset-values;
     in-out property <string> preset-name;
+    in property <bool> preset-delete-visible: false;
+    in property <string> preset-delete-question;
+    in property <string> preset-delete-note;
+    in property <string> preset-delete-error;
 
     in property <bool> system-selected: false;
     in property <bool> system-enabled: false;
@@ -1359,6 +1422,9 @@ export component MainWindow inherits Window {
     callback open-preset-dialog();
     callback save-preset(string);
     callback cancel-preset-dialog();
+    callback request-remove-preset(string);
+    callback confirm-delete-preset();
+    callback cancel-delete-preset();
     callback select-system();
     callback toggle-system();
     callback remove-system();
@@ -1951,6 +2017,7 @@ export component MainWindow inherits Window {
                                         preset: preset;
                                         applied: preset.applied;
                                         clicked => { root.select-preset(preset.name); }
+                                        remove => { root.request-remove-preset(preset.name); }
                                     }
 
                                     if root.presets.length == 0 : Rectangle {
@@ -2146,8 +2213,107 @@ export component MainWindow inherits Window {
         }
     }
 
+    // ------------------------------------------------- Delete preset dialog
+    if root.preset-delete-visible : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+
+        dismiss-delete := TouchArea {
+            clicked => { root.cancel-delete-preset(); }
+        }
+
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: Math.min(460px, root.width - Theme.space-2xl * 2);
+            height: 260px;
+            background: Theme.panel-raised;
+            border-radius: Theme.radius-lg;
+            border-width: Theme.hairline;
+            border-color: Theme.border-strong;
+
+            init => { cancel-delete-button.take-focus(); }
+
+            TouchArea { }
+
+            delete-fs := FocusScope {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.cancel-delete-preset();
+                        return accept;
+                    }
+                    reject
+                }
+
+                VerticalLayout {
+                    padding: Theme.space-xl;
+                    spacing: Theme.space-md;
+
+                    Text {
+                        text: @tr("Delete preset");
+                        color: Theme.text;
+                        font-size: Theme.font-xl;
+                        font-weight: Theme.weight-semibold;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.preset-delete-question;
+                        color: Theme.text;
+                        font-size: Theme.font-md;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: root.preset-delete-note;
+                        color: Theme.text-muted;
+                        font-size: Theme.font-sm;
+                        wrap: word-wrap;
+                    }
+
+                    if root.preset-delete-error != "" : Text {
+                        text: root.preset-delete-error;
+                        color: Theme.danger;
+                        font-size: Theme.font-sm;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: Theme.space-sm;
+
+                        cancel-delete-button := ActionButton {
+                            text: @tr("Cancel");
+                            clicked => { root.cancel-delete-preset(); }
+                        }
+                        ActionButton {
+                            text: @tr("Delete");
+                            variant: "danger";
+                            clicked => { root.confirm-delete-preset(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     changed preset-dialog-visible => {
         if (!root.preset-dialog-visible) {
+            shortcut-scope.focus();
+        }
+    }
+
+    changed preset-delete-visible => {
+        if (!root.preset-delete-visible) {
             shortcut-scope.focus();
         }
     }
