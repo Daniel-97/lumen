@@ -306,3 +306,54 @@ msgstr "Desktop {0}"
 
 msgid "Special desktop"
 msgstr "Desktop speciale"
+
+msgid "Save preset"
+msgstr "Salva preset"
+
+msgid "Preset name"
+msgstr "Nome del preset"
+
+msgid "Save"
+msgstr "Salva"
+
+msgid "Save current settings as a preset"
+msgstr "Salva le impostazioni attuali come preset"
+
+msgid "Preset {0} saved."
+msgstr "Preset {0} salvato."
+
+msgid "Enter a preset name."
+msgstr "Inserisci un nome per il preset."
+
+msgid "Enter a valid preset name."
+msgstr "Inserisci un nome valido per il preset."
+
+msgid "This name is too long."
+msgstr "Questo nome è troppo lungo."
+
+msgid "This name is already used."
+msgstr "Questo nome è già in uso."
+
+msgid "This name is reserved."
+msgstr "Questo nome è riservato."
+
+msgid "Too many saved presets."
+msgstr "Hai raggiunto il numero massimo di preset salvati."
+
+msgid "A preset with these settings already exists."
+msgstr "Esiste già un preset con queste impostazioni."
+
+msgid "These settings cannot be saved."
+msgstr "Queste impostazioni non possono essere salvate."
+
+msgid "The configuration directory is unavailable."
+msgstr "La directory di configurazione non è disponibile."
+
+msgid "Could not save presets: {0}"
+msgstr "Impossibile salvare i preset: {0}"
+
+msgid "Could not load saved presets"
+msgstr "Impossibile caricare i preset salvati"
+
+msgid "Brightness {0} · Warmth {1} · Contrast {2} · Saturation {3}"
+msgstr "Luce {0} · Calore {1} · Contrasto {2} · Saturazione {3}"

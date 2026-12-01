@@ -2615,6 +2615,8 @@ dependencies = [
  "lumen-core",
  "lumen-linux",
  "rspolib",
+ "serde",
+ "serde_json",
  "slint",
  "slint-build",
  "sys-locale",

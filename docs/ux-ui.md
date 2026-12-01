@@ -28,7 +28,10 @@ dell’app originale.
 6. La riga **Tutto il sistema** permette lo stesso flusso sull’intero output;
    il suo interruttore accende/spegne il globale e le finestre senza filtro
    proprio lo seguono.
-7. I filtri restano indicati dal badge nella lista finestre e dal bordo
+7. Dopo aver regolato **Personalizzato**, **Salva preset** nella card salva
+   quei valori con un nome. Il preset salvato compare nella griglia e si
+   applica con lo stesso trial, a una finestra o al sistema.
+8. I filtri restano indicati dal badge nella lista finestre e dal bordo
    verde del preset; **Reset** nella barra del titolo rimuove finestre e
    sistema.
 

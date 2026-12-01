@@ -1,4 +1,4 @@
-import { ComboBox, ListView, ScrollView } from "std-widgets.slint";
+import { ComboBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Swatch, Theme } from "theme.slint";
 
 export struct WindowRow {
@@ -16,6 +16,7 @@ export struct PresetRow {
     name: string,
     label: string,
     applied: bool,
+    user: bool,
 }
 
 export struct FilterRow {
@@ -96,6 +97,17 @@ component PresetTile inherits Rectangle {
             : (touch.has-hover ? Theme.border-strong : Theme.border);
         background: Swatch.page(root.preset.name);
         clip: true;
+
+        if root.preset.user : Rectangle {
+            x: parent.width - 18px;
+            y: 6px;
+            width: 12px;
+            height: 12px;
+            border-radius: Theme.radius-pill;
+            background: Theme.accent;
+            border-width: Theme.hairline;
+            border-color: Theme.bg;
+        }
 
         property <length> inset: self.width * 0.08;
         property <length> line-height: self.height * 0.04;
@@ -1008,6 +1020,7 @@ component CustomCard inherits Rectangle {
     in-out property <float> temperature: 0.0;
     callback edited();
     callback reset();
+    callback save-requested();
 
     property <bool> advanced-open: false;
 
@@ -1021,6 +1034,8 @@ component CustomCard inherits Rectangle {
         spacing: Theme.space-lg;
 
         HorizontalLayout {
+            spacing: Theme.space-sm;
+
             Text {
                 text: @tr("Custom");
                 color: root.applied ? Theme.success-strong : Theme.text;
@@ -1028,6 +1043,12 @@ component CustomCard inherits Rectangle {
                 font-weight: Theme.weight-semibold;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
+            }
+            ActionButton {
+                text: @tr("Save preset");
+                accessible-label: @tr("Save current settings as a preset");
+                compact: true;
+                clicked => { root.save-requested(); }
             }
             ActionButton {
                 text: @tr("Reset");
@@ -1174,6 +1195,8 @@ export component MainWindow inherits Window {
     default-font-size: Theme.font-md;
     forward-focus: shortcut-scope;
 
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
     in-out property <string> search;
     in property <[WindowRow]> windows: [];
     in property <[PresetRow]> presets: [];
@@ -1195,6 +1218,10 @@ export component MainWindow inherits Window {
     in-out property <float> temperature: 0.0;
     in property <string> custom-hint;
     in property <string> preset-description;
+    in property <bool> preset-dialog-visible: false;
+    in property <string> preset-dialog-error;
+    in property <string> preset-values;
+    in-out property <string> preset-name;
 
     in property <bool> system-selected: false;
     in property <bool> system-enabled: false;
@@ -1227,6 +1254,9 @@ export component MainWindow inherits Window {
     callback search-changed();
     callback reset-custom();
     callback reset-window();
+    callback open-preset-dialog();
+    callback save-preset(string);
+    callback cancel-preset-dialog();
     callback select-system();
     callback toggle-system();
     callback remove-system();
@@ -1264,6 +1294,7 @@ export component MainWindow inherits Window {
         // field and starts the query, even when a card or button has focus.
         capture-key-pressed(event) => {
             if (!search-field.has-focus
+                && !root.preset-dialog-visible
                 && !event.modifiers.control
                 && !event.modifiers.meta
                 && event.text != ""
@@ -1293,6 +1324,13 @@ export component MainWindow inherits Window {
         }
 
         key-pressed(event) => {
+            if (root.preset-dialog-visible) {
+                if (event.text == Key.Escape) {
+                    root.cancel-preset-dialog();
+                    return accept;
+                }
+                return reject;
+            }
             if (event.text == Key.Escape) {
                 if (root.search != "") {
                     root.search = "";
@@ -1838,6 +1876,10 @@ export component MainWindow inherits Window {
                                 temperature <=> root.temperature;
                                 edited => { root.custom-changed(); }
                                 reset => { root.reset-custom(); }
+                                save-requested => {
+                                    root.preset-name = "";
+                                    root.open-preset-dialog();
+                                }
                             }
                         }
                     }
@@ -1891,6 +1933,100 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+        }
+    }
+
+    // --------------------------------------------------- Save preset dialog
+    if root.preset-dialog-visible : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000099;
+
+        dismiss := TouchArea {
+            clicked => { root.cancel-preset-dialog(); }
+        }
+
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: Math.min(480px, root.width - Theme.space-2xl * 2);
+            height: 300px;
+            background: Theme.panel-raised;
+            border-radius: Theme.radius-lg;
+            border-width: Theme.hairline;
+            border-color: Theme.border-strong;
+
+            init => { name-field.focus(); }
+
+            // Keep clicks inside the card from reaching the dismiss layer.
+            TouchArea { }
+
+            VerticalLayout {
+                padding: Theme.space-xl;
+                spacing: Theme.space-md;
+
+                Text {
+                    text: @tr("Save preset");
+                    color: Theme.text;
+                    font-size: Theme.font-xl;
+                    font-weight: Theme.weight-semibold;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.preset-values;
+                    color: Theme.text-muted;
+                    font-size: Theme.font-sm;
+                    wrap: word-wrap;
+                }
+
+                name-field := LineEdit {
+                    width: 100%;
+                    text <=> root.preset-name;
+                    placeholder-text: @tr("Preset name");
+                    accessible-label: @tr("Preset name");
+                    accepted(text) => { root.save-preset(text); }
+                    key-pressed(event) => {
+                        if (event.text == Key.Escape) {
+                            root.cancel-preset-dialog();
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+
+                if root.preset-dialog-error != "" : Text {
+                    text: root.preset-dialog-error;
+                    color: Theme.danger;
+                    font-size: Theme.font-sm;
+                    wrap: word-wrap;
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: Theme.space-sm;
+
+                    ActionButton {
+                        text: @tr("Cancel");
+                        clicked => { root.cancel-preset-dialog(); }
+                    }
+                    ActionButton {
+                        text: @tr("Save");
+                        variant: "primary";
+                        clicked => { root.save-preset(root.preset-name); }
+                    }
+                }
+            }
+        }
+    }
+
+    changed preset-dialog-visible => {
+        if (!root.preset-dialog-visible) {
+            shortcut-scope.focus();
         }
     }
 }

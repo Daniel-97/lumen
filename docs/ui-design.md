@@ -91,6 +91,12 @@ rinominati senza aggiornare `ui_bridge.rs`.
 - `MainWindow.custom-applied` fa lo stesso per la card Personalizzato.
 - `WindowRow.system: bool` distingue il badge grigio “sistema” da quello
   verde del filtro proprio.
+- `PresetRow.user: bool` distingue i preset salvati dall’utente da quelli
+  integrati del plugin.
+- `MainWindow.preset-dialog-visible`, `preset-dialog-error`, `preset-values`
+  e `preset-name` descrivono il dialogo di salvataggio;
+  `open-preset-dialog()`, `save-preset(string)` e
+  `cancel-preset-dialog()` sono le relative azioni.
 - `MainWindow.system-selected`, `system-active` e `system-preset` descrivono
   il bersaglio globale; `select-system()`, `toggle-system()` e
   `remove-system()` sono le relative azioni.

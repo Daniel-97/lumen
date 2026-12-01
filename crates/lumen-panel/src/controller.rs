@@ -13,6 +13,7 @@ use lumen_linux::hyprland::{FilterParams, HyprlandScreenShader, HyprlandSystemSt
 use crate::app_names::AppNames;
 use crate::backend::{ActiveFilter, FilterBackend, HyprlandBackend, WindowEntry};
 use crate::i18n::{Language, Notice, Preference};
+use crate::presets::{self, PresetError, UserPreset};
 
 /// Fixed trial duration used by the panel.
 pub const TRIAL_SECONDS: u64 = 6;
@@ -63,7 +64,10 @@ pub struct PanelState {
     system: HyprlandSystemState,
     screen_shader: Result<Option<HyprlandScreenShader>, CoreError>,
     presets: Vec<String>,
+    user_presets: Vec<UserPreset>,
     selected_preset: Option<String>,
+    preset_dialog_open: bool,
+    preset_dialog_error: Option<Notice>,
     filters: Vec<ActiveFilter>,
     initial_active: Option<String>,
     pending: Option<PendingTrial>,
@@ -84,6 +88,10 @@ impl PanelState {
     /// Creates the state, loads the plugin and performs the first refresh.
     pub fn new(initial_active: Option<String>) -> Self {
         let language_preference = Preference::load();
+        let (user_presets, presets_error) = match presets::load() {
+            Ok(presets) => (presets, None),
+            Err(err) => (Vec::new(), Some(err)),
+        };
         let mut state = Self {
             backend: Box::new(HyprlandBackend::new()),
             app_names: AppNames::new(),
@@ -100,7 +108,10 @@ impl PanelState {
             },
             screen_shader: Ok(None),
             presets: Vec::new(),
+            user_presets,
             selected_preset: None,
+            preset_dialog_open: false,
+            preset_dialog_error: None,
             filters: Vec::new(),
             initial_active,
             pending: None,
@@ -117,6 +128,9 @@ impl PanelState {
             last_refresh: Instant::now(),
         };
         state.refresh_all();
+        if let Some(err) = presets_error {
+            state.set_error("Could not load saved presets", err);
+        }
         state
     }
 
@@ -128,6 +142,28 @@ impl PanelState {
     /// Preset names from the plugin.
     pub fn presets(&self) -> &[String] {
         &self.presets
+    }
+
+    /// Presets saved by the user in the panel.
+    pub fn user_presets(&self) -> &[UserPreset] {
+        &self.user_presets
+    }
+
+    /// True while the save-preset dialog is open.
+    pub const fn preset_dialog_open(&self) -> bool {
+        self.preset_dialog_open
+    }
+
+    /// Validation error shown inside the save-preset dialog.
+    pub fn preset_dialog_error(&self) -> Option<&str> {
+        self.preset_dialog_error
+            .as_ref()
+            .map(|error| error.render(self.language()))
+    }
+
+    /// Parameters of the global filter, when it uses `custom`.
+    pub fn system_params(&self) -> Option<FilterParams> {
+        self.system.params
     }
 
     /// Preset currently highlighted in the panel.
@@ -251,6 +287,99 @@ impl PanelState {
         }
     }
 
+    /// Opens the save-preset dialog for the selected target.
+    pub fn open_preset_dialog(&mut self) {
+        if self.selected_window().is_none() && !self.system_selected {
+            return;
+        }
+        self.preset_dialog_error = None;
+        self.preset_dialog_open = true;
+    }
+
+    /// Closes the save-preset dialog without saving.
+    pub fn cancel_preset_dialog(&mut self) {
+        self.preset_dialog_open = false;
+        self.preset_dialog_error = None;
+    }
+
+    /// Saves the current custom parameters under `name`.
+    ///
+    /// Saving never applies or confirms a filter: it only adds a library entry.
+    pub fn save_user_preset(&mut self, name: &str) {
+        let preset = match presets::add(&self.user_presets, name, self.custom_params) {
+            Ok(preset) => preset,
+            Err(err) => {
+                self.preset_dialog_error = Some(validation_notice(err));
+                return;
+            }
+        };
+
+        let mut updated = self.user_presets.clone();
+        updated.push(preset.clone());
+        if let Err(err) = presets::save(&updated) {
+            self.preset_dialog_error = Some(Notice::translated(|language| {
+                language.format("Could not save presets: {0}", &[&err.to_string()])
+            }));
+            return;
+        }
+
+        self.user_presets = updated;
+        self.selected_preset = Some(preset.id);
+        self.preset_dialog_open = false;
+        self.preset_dialog_error = None;
+        self.status = Notice::translated(|language| {
+            language.format("Preset {0} saved.", &[&preset.name])
+        });
+    }
+
+    /// True when the active custom parameters belong to a saved preset.
+    pub fn custom_matches_saved_preset(&self) -> bool {
+        let params = if self.system_selected {
+            self.system.params
+        } else {
+            self.selected_address
+                .as_deref()
+                .and_then(|address| self.filter_for(address))
+                .and_then(|filter| filter.params)
+        };
+        params.is_some_and(|params| presets::matching_preset(&self.user_presets, params).is_some())
+    }
+
+    /// Display name for a plugin preset or a saved preset.
+    ///
+    /// When the plugin reports `custom`, a saved preset with the same rounded
+    /// parameters is shown by its own name.
+    pub fn preset_display(&self, preset: &str, params: Option<FilterParams>) -> String {
+        if let Some(saved) = self
+            .user_presets
+            .iter()
+            .find(|saved| saved.id == preset)
+        {
+            return saved.name.clone();
+        }
+        if preset == CUSTOM_PRESET
+            && let Some(params) = params
+            && let Some(saved) = presets::matching_preset(&self.user_presets, params)
+        {
+            return saved.name.clone();
+        }
+        preset_label(self.language(), preset).to_owned()
+    }
+
+    /// Human-readable summary of the values that would be saved.
+    pub fn preset_values_summary(&self) -> String {
+        let params = self.custom_params;
+        let language = self.language();
+        let brightness = format!("{}%", (params.brightness * 100.0).round() as i32);
+        let warmth = language.decimal(format!("{:+.2}", params.temperature));
+        let contrast = language.decimal(format!("{:.2}", params.contrast));
+        let saturation = language.decimal(format!("{:.2}", params.saturation));
+        language.format(
+            "Brightness {0} · Warmth {1} · Contrast {2} · Saturation {3}",
+            &[&brightness, &warmth, &contrast, &saturation],
+        )
+    }
+
     /// Updates the search query.
     pub fn set_search(&mut self, query: String) {
         self.search = query;
@@ -354,7 +483,9 @@ impl PanelState {
 
     /// Selects a preset by name.
     pub fn select_preset(&mut self, name: &str) {
-        if !self.presets.iter().any(|known| known == name) {
+        let known = self.presets.iter().any(|known| known == name)
+            || self.user_presets.iter().any(|preset| preset.id == name);
+        if !known {
             return;
         }
         self.selected_preset = Some(name.to_owned());
@@ -372,16 +503,25 @@ impl PanelState {
             return;
         };
 
+        let saved = self
+            .user_presets
+            .iter()
+            .find(|saved| saved.id == preset)
+            .cloned();
+        let (backend_preset, params) = match saved {
+            Some(saved) => (CUSTOM_PRESET.to_owned(), saved.params),
+            None if preset == CUSTOM_PRESET => (CUSTOM_PRESET.to_owned(), self.custom_params),
+            None => (preset.clone(), FilterParams::NEUTRAL),
+        };
+
         if self.system_selected {
             self.cancel_window_trial();
-            let params = if preset == CUSTOM_PRESET {
-                self.custom_params
-            } else {
-                FilterParams::NEUTRAL
-            };
-            match self.backend.apply_system(&preset, params, TRIAL_SECONDS) {
+            match self
+                .backend
+                .apply_system(&backend_preset, params, TRIAL_SECONDS)
+            {
                 Ok(()) => {
-                    self.begin_system_trial(&preset);
+                    self.begin_system_trial(&preset, params);
                     self.params_dirty = false;
                     self.trial_restart_pending = false;
                     self.refresh_system();
@@ -401,15 +541,16 @@ impl PanelState {
         self.cancel_window_trial_except(&window.address);
         self.cancel_system_trial();
 
-        let result = if preset == CUSTOM_PRESET {
+        let result = if backend_preset == CUSTOM_PRESET {
             self.backend
-                .apply_custom(&window.address, self.custom_params, TRIAL_SECONDS)
+                .apply_custom(&window.address, params, TRIAL_SECONDS)
         } else {
-            self.backend.apply(&window.address, &preset, TRIAL_SECONDS)
+            self.backend
+                .apply(&window.address, &backend_preset, TRIAL_SECONDS)
         };
         match result {
             Ok(()) => {
-                self.begin_window_trial(&window, &preset);
+                self.begin_window_trial(&window, &preset, params);
                 self.params_dirty = false;
                 self.trial_restart_pending = false;
                 self.refresh_filters();
@@ -455,6 +596,11 @@ impl PanelState {
         self.params_dirty = false;
         self.trial_restart_pending = false;
         let target_system = matches!(pending.target, TrialTarget::System);
+        let params = match &pending.target {
+            TrialTarget::System => self.system.params,
+            TrialTarget::Window(address) => self.filter_for(address).and_then(|filter| filter.params),
+        };
+        let display = self.preset_display(&pending.preset, params);
         let result = if target_system {
             self.backend.confirm_system()
         } else {
@@ -462,9 +608,13 @@ impl PanelState {
         };
         match result {
             Ok(()) => {
-                let message = if target_system { "System filter {0} kept." } else { "Filter {0} kept." };
+                let message = if target_system {
+                    "System filter {0} kept."
+                } else {
+                    "Filter {0} kept."
+                };
                 self.status = Notice::translated(|language| {
-                    language.format(message, &[preset_label(language, &pending.preset)])
+                    language.format(message, &[&display])
                 });
             }
             Err(err) => self.set_error("Could not keep filter", err),
@@ -590,9 +740,11 @@ impl PanelState {
             Ok(()) => {
                 self.cancel_window_trial();
                 let preset = self.system.preset.clone();
-                self.begin_system_trial(&preset);
+                let params = self.system.params.unwrap_or(FilterParams::NEUTRAL);
+                let display = self.preset_display(&preset, Some(params));
+                self.begin_system_trial(&preset, params);
                 self.status = Notice::translated(|language| {
-                    language.format("System filter {0} enabled.", &[preset_label(language, &preset)])
+                    language.format("System filter {0} enabled.", &[&display])
                 });
                 self.params_dirty = false;
                 self.trial_restart_pending = false;
@@ -749,10 +901,10 @@ impl PanelState {
         match self.backend.list_presets() {
             Ok(presets) => {
                 self.presets = presets;
-                let selected_is_valid = self
-                    .selected_preset
-                    .as_deref()
-                    .is_some_and(|preset| self.presets.iter().any(|known| known == preset));
+                let selected_is_valid = self.selected_preset.as_deref().is_some_and(|preset| {
+                    self.presets.iter().any(|known| known == preset)
+                        || self.user_presets.iter().any(|saved| saved.id == preset)
+                });
                 if !selected_is_valid {
                     self.selected_preset = self.presets.first().cloned();
                     self.params_dirty = false;
@@ -863,10 +1015,11 @@ impl PanelState {
         self.custom_params = params.unwrap_or(FilterParams::NEUTRAL);
     }
 
-    fn begin_window_trial(&mut self, window: &WindowEntry, preset: &str) {
+    fn begin_window_trial(&mut self, window: &WindowEntry, preset: &str, params: FilterParams) {
         let deadline = Instant::now()
             .checked_add(Duration::from_secs(TRIAL_SECONDS))
             .unwrap_or_else(Instant::now);
+        let display = self.preset_display(preset, Some(params));
         self.pending = Some(PendingTrial {
             target: TrialTarget::Window(window.address.clone()),
             label: window.label(),
@@ -874,14 +1027,15 @@ impl PanelState {
             deadline,
         });
         self.status = Notice::translated(|language| {
-            language.format("Testing {0} on {1}.", &[preset_label(language, preset), &window.label()])
+            language.format("Testing {0} on {1}.", &[&display, &window.label()])
         });
     }
 
-    fn begin_system_trial(&mut self, preset: &str) {
+    fn begin_system_trial(&mut self, preset: &str, params: FilterParams) {
         let deadline = Instant::now()
             .checked_add(Duration::from_secs(TRIAL_SECONDS))
             .unwrap_or_else(Instant::now);
+        let display = self.preset_display(preset, Some(params));
         self.pending = Some(PendingTrial {
             target: TrialTarget::System,
             label: String::new(),
@@ -889,7 +1043,7 @@ impl PanelState {
             deadline,
         });
         self.status = Notice::translated(|language| {
-            language.format("Testing {0} system-wide.", &[preset_label(language, preset)])
+            language.format("Testing {0} system-wide.", &[&display])
         });
     }
 
@@ -995,7 +1149,7 @@ impl PanelState {
                         if active_custom {
                             self.reset_pending_deadline(&TrialTarget::System);
                         } else {
-                            self.begin_system_trial(CUSTOM_PRESET);
+                            self.begin_system_trial(CUSTOM_PRESET, self.custom_params);
                         }
                     }
                     self.refresh_system();
@@ -1049,7 +1203,7 @@ impl PanelState {
             .apply_custom(&window.address, self.custom_params, TRIAL_SECONDS)
         {
             Ok(()) => {
-                self.begin_window_trial(window, CUSTOM_PRESET);
+                self.begin_window_trial(window, CUSTOM_PRESET, self.custom_params);
                 self.refresh_filters();
                 true
             }
@@ -1088,8 +1242,16 @@ pub fn preset_label(language: Language, name: &str) -> &str {
     language.tr(label)
 }
 
-fn is_panel_window(window: &WindowEntry) -> bool {
-    window.class.eq_ignore_ascii_case("lumen-panel")
+fn validation_notice(error: PresetError) -> Notice {
+    match error {
+        PresetError::Io(detail) => Notice::translated(|language| {
+            language.format("Could not save presets: {0}", &[&detail])
+        }),
+        other => Notice::new(other.key()),
+    }
+}
+
+fn is_panel_window(window: &WindowEntry) -> bool {    window.class.eq_ignore_ascii_case("lumen-panel")
         || window.class.eq_ignore_ascii_case("Lumen")
         || window
             .title

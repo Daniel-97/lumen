@@ -5,6 +5,8 @@ mod backend;
 mod controller;
 mod i18n;
 mod instance;
+mod paths;
+mod presets;
 mod ui_bridge;
 
 #[allow(

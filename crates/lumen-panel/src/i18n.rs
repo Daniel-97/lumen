@@ -2,7 +2,8 @@
 
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+
+use crate::paths;
 
 include!(concat!(env!("OUT_DIR"), "/panel_translations.rs"));
 
@@ -89,7 +90,7 @@ pub enum Preference {
 
 impl Preference {
     pub fn load() -> Self {
-        let stored = preference_path().and_then(|path| fs::read_to_string(path).ok());
+        let stored = paths::config_file("language").and_then(|path| fs::read_to_string(path).ok());
         match stored.as_deref().map(str::trim) {
             Some("it") => Self::Italian,
             Some("en") => Self::English,
@@ -98,18 +99,9 @@ impl Preference {
     }
 
     pub fn save(self) -> io::Result<()> {
-        let path = preference_path()
+        let path = paths::config_file("language")
             .ok_or_else(|| io::Error::other("XDG_CONFIG_HOME and HOME are unavailable"))?;
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-        fs::write(&temporary, self.code())?;
-        let result = fs::rename(&temporary, &path);
-        if result.is_err() {
-            let _ = fs::remove_file(temporary);
-        }
-        result
+        paths::write_atomic(&path, self.code())
     }
 
     pub const fn from_index(index: i32) -> Self {
@@ -153,14 +145,6 @@ fn language_from_locale(locale: &str) -> Option<Language> {
         "en" => Some(Language::English),
         _ => None,
     }
-}
-
-fn preference_path() -> Option<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(config.join("lumen").join("language"))
 }
 
 #[cfg(test)]
