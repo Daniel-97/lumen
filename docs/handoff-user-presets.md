@@ -4,6 +4,10 @@ Stato: implementato il 2026-12-01. Eliminazione dalla UI rimandata a un
 passaggio successivo.
 Data: 2026-12-01.
 
+Aggiornamento post-implementazione: la griglia unica è stata separata in due
+tab, **Predefiniti** e **I tuoi**, con auto-passaggio a **I tuoi** dopo il
+salvataggio. Il pulsante **Salva preset** vive nella card **Personalizzato**.
+
 ## Stato di partenza
 
 - Branch `main`, pulito, 4 commit locali non ancora pubblicati rispetto a

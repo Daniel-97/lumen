@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
 
-use crate::controller::{preset_label, PanelState, TrialTarget};
+use crate::controller::{preset_label, PanelState, PresetTab, TrialTarget};
 use crate::backend::WindowEntry;
 use crate::i18n::{Language, Preference};
 use crate::presets::params_match;
@@ -128,6 +128,16 @@ pub fn bind(
             run_action(&weak, &state, &icons, |_, state| {
                 state.select_preset(name.as_str());
                 state.apply_selected();
+            });
+        }
+    });
+    ui.on_preset_tab_changed({
+        let weak = weak.clone();
+        let state = Rc::clone(&state);
+        let icons = Rc::clone(&icons);
+        move |index| {
+            run_action(&weak, &state, &icons, |_, state| {
+                state.set_preset_tab(PresetTab::from_index(index));
             });
         }
     });
@@ -250,6 +260,11 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     ui.set_windows(ModelRc::new(VecModel::from(window_rows(state, icons))));
     ui.set_presets(ModelRc::new(VecModel::from(preset_rows(state))));
     ui.set_filters(ModelRc::new(VecModel::from(filter_rows(state))));
+    ui.set_preset_tab(state.preset_tab().index());
+    ui.set_builtin_preset_count(i32::try_from(state.builtin_preset_count()).unwrap_or(i32::MAX));
+    ui.set_user_preset_count(i32::try_from(state.user_preset_count()).unwrap_or(i32::MAX));
+    ui.set_builtin_preset_applied(state.builtin_preset_applied());
+    ui.set_user_preset_applied(state.user_preset_applied());
 
     let selected = state.selected_window();
     let system_selected = state.system_selected();
@@ -467,46 +482,37 @@ fn window_detail(window: &WindowEntry, language: Language) -> String {
 
 fn preset_rows(state: &PanelState) -> Vec<PresetRow> {
     let language = state.language();
-    let (applied_preset, applied_params) = if state.system_selected() {
-        if state.system_enabled() {
-            (state.system_preset(), state.system_params())
-        } else {
-            ("", None)
-        }
-    } else {
-        let filter = state
-            .selected_address()
-            .and_then(|address| state.filter_for(address));
-        (
-            filter.map_or("", |filter| filter.preset.as_str()),
-            filter.and_then(|filter| filter.params),
-        )
-    };
-
-    let mut rows: Vec<PresetRow> = state
-        .presets()
-        .iter()
-        .filter(|preset| preset.as_str() != "custom")
-        .map(|preset| PresetRow {
-            name: preset.clone().into(),
-            label: preset_label(language, preset).into(),
-            applied: applied_preset == preset.as_str(),
-            user: false,
-        })
-        .collect();
-
-    for saved in state.user_presets() {
-        let applied = applied_preset == saved.id
-            || (applied_preset == "custom"
-                && applied_params.is_some_and(|params| params_match(params, saved.params)));
-        rows.push(PresetRow {
-            name: saved.id.clone().into(),
-            label: saved.name.clone().into(),
-            applied,
-            user: true,
-        });
+    let applied_preset = state.applied_preset().unwrap_or("");
+    let applied_params = state.applied_params();
+    match state.preset_tab() {
+        PresetTab::BuiltIn => state
+            .presets()
+            .iter()
+            .filter(|preset| preset.as_str() != "custom")
+            .map(|preset| PresetRow {
+                name: preset.clone().into(),
+                label: preset_label(language, preset).into(),
+                applied: applied_preset == preset.as_str(),
+                user: false,
+            })
+            .collect(),
+        PresetTab::User => state
+            .user_presets()
+            .iter()
+            .map(|saved| {
+                let applied = applied_preset == saved.id
+                    || (applied_preset == "custom"
+                        && applied_params
+                            .is_some_and(|params| params_match(params, saved.params)));
+                PresetRow {
+                    name: saved.id.clone().into(),
+                    label: saved.name.clone().into(),
+                    applied,
+                    user: true,
+                }
+            })
+            .collect(),
     }
-    rows
 }
 
 fn filter_rows(state: &PanelState) -> Vec<FilterRow> {

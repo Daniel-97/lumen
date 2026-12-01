@@ -357,3 +357,12 @@ msgstr "Impossibile caricare i preset salvati"
 
 msgid "Brightness {0} · Warmth {1} · Contrast {2} · Saturation {3}"
 msgstr "Luce {0} · Calore {1} · Contrasto {2} · Saturazione {3}"
+
+msgid "Built-in"
+msgstr "Predefiniti"
+
+msgid "Yours"
+msgstr "I tuoi"
+
+msgid "No saved presets. Use Save preset in Custom."
+msgstr "Nessun preset salvato. Usa Salva preset in Personalizzato."

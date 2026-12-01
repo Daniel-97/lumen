@@ -98,17 +98,6 @@ component PresetTile inherits Rectangle {
         background: Swatch.page(root.preset.name);
         clip: true;
 
-        if root.preset.user : Rectangle {
-            x: parent.width - 18px;
-            y: 6px;
-            width: 12px;
-            height: 12px;
-            border-radius: Theme.radius-pill;
-            background: Theme.accent;
-            border-width: Theme.hairline;
-            border-color: Theme.bg;
-        }
-
         property <length> inset: self.width * 0.08;
         property <length> line-height: self.height * 0.04;
         property <length> link-height: self.height * 0.04;
@@ -1181,6 +1170,113 @@ component CustomCard inherits Rectangle {
     }
 }
 
+// One segment of the preset group switch.
+component PresetTabSegment inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    in property <bool> show-dot: false;
+    callback clicked();
+
+    width: Theme.preset-tab-width;
+    height: Theme.control-height;
+    border-radius: Theme.radius-sm;
+    background: root.selected
+        ? Theme.surface-selected
+        : (touch.has-hover ? Theme.surface-hover : transparent);
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: Theme.space-xs;
+
+        Text {
+            text: root.label;
+            color: root.selected ? Theme.text : Theme.text-muted;
+            font-size: Theme.font-sm;
+            font-weight: root.selected ? Theme.weight-semibold : Theme.weight-regular;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.show-dot : Rectangle {
+            width: 6px;
+            height: 6px;
+            border-radius: Theme.radius-pill;
+            background: Theme.success;
+        }
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            fs.focus();
+            root.clicked();
+        }
+    }
+
+    FocusRing {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        radius: Theme.radius-sm;
+        active: fs.has-focus;
+    }
+}
+
+// Segmented control that separates compiled presets from saved ones.
+component PresetTabs inherits Rectangle {
+    in property <int> current: 0;
+    in property <int> user-count: 0;
+    in property <bool> builtin-applied: false;
+    in property <bool> user-applied: false;
+    callback selected(int);
+
+    width: Theme.preset-tab-width * 2 + Theme.space-2xs * 3;
+    height: Theme.control-height + Theme.space-2xs * 2;
+    border-radius: Theme.radius-md;
+    background: Theme.surface;
+    border-width: Theme.hairline;
+    border-color: Theme.border;
+
+    HorizontalLayout {
+        padding: Theme.space-2xs;
+        spacing: Theme.space-2xs;
+
+        PresetTabSegment {
+            label: @tr("Built-in");
+            selected: root.current == 0;
+            show-dot: root.builtin-applied && root.current != 0;
+            clicked => { root.selected(0); }
+        }
+        PresetTabSegment {
+            label: @tr("Yours") + (root.user-count > 0 ? " (\{root.user-count})" : "");
+            selected: root.current == 1;
+            show-dot: root.user-applied && root.current != 1;
+            clicked => { root.selected(1); }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Main window
 // ---------------------------------------------------------------------------
@@ -1200,6 +1296,11 @@ export component MainWindow inherits Window {
     in-out property <string> search;
     in property <[WindowRow]> windows: [];
     in property <[PresetRow]> presets: [];
+    in property <int> preset-tab: 0;
+    in property <int> builtin-preset-count: 0;
+    in property <int> user-preset-count: 0;
+    in property <bool> builtin-preset-applied: false;
+    in property <bool> user-preset-applied: false;
     in property <[FilterRow]> filters: [];
 
     in property <bool> has-selection: false;
@@ -1245,6 +1346,7 @@ export component MainWindow inherits Window {
     callback select-active();
     callback select-window(string);
     callback select-preset(string);
+    callback preset-tab-changed(int);
     callback apply();
     callback keep();
     callback revert();
@@ -1811,11 +1913,28 @@ export component MainWindow inherits Window {
                                     text: @tr("Presets");
                                 }
 
+                                VerticalLayout {
+                                    padding-top: Theme.space-xs;
+                                    padding-bottom: Theme.space-xs;
+
+                                    PresetTabs {
+                                        current: root.preset-tab;
+                                        user-count: root.user-preset-count;
+                                        builtin-applied: root.builtin-preset-applied;
+                                        user-applied: root.user-preset-applied;
+                                        selected(index) => { root.preset-tab-changed(index); }
+                                    }
+                                }
+
                                 grid := Rectangle {
                                     property <int> cols: 4;
                                     property <length> slot: (self.width - (self.cols - 1) * Theme.space-sm) / self.cols;
                                     property <length> cell: self.slot * Theme.preset-tile-scale;
-                                    property <int> rows: Math.ceil(root.presets.length / self.cols);
+                                    // Keep the same height on both tabs so the Custom
+                                    // card never jumps when switching groups.
+                                    property <int> rows: Math.max(1, Math.max(
+                                        Math.ceil(root.builtin-preset-count / self.cols),
+                                        Math.ceil(root.user-preset-count / self.cols)));
                                     property <length> tile-height: self.cell * 10 / 16
                                         + Theme.preset-tile-label-height
                                         + Theme.space-xs;
@@ -1833,25 +1952,28 @@ export component MainWindow inherits Window {
                                         applied: preset.applied;
                                         clicked => { root.select-preset(preset.name); }
                                     }
-                                }
 
-                                if root.presets.length == 0 : Rectangle {
-                                    height: Theme.filter-row-height;
-                                    border-radius: Theme.radius-md;
-                                    background: Theme.panel-raised;
-                                    border-width: Theme.hairline;
-                                    border-color: Theme.border;
-
-                                    Text {
-                                        x: Theme.space-md;
-                                        y: 0px;
-                                        width: parent.width - Theme.space-md * 2;
+                                    if root.presets.length == 0 : Rectangle {
+                                        width: parent.width;
                                         height: parent.height;
-                                        text: @tr("No presets available. Load the Hyprland plugin.");
-                                        color: Theme.text-muted;
-                                        font-size: Theme.font-sm;
-                                        vertical-alignment: center;
-                                        overflow: elide;
+                                        border-radius: Theme.radius-md;
+                                        background: Theme.panel-raised;
+                                        border-width: Theme.hairline;
+                                        border-color: Theme.border;
+
+                                        Text {
+                                            x: Theme.space-md;
+                                            y: 0px;
+                                            width: parent.width - Theme.space-md * 2;
+                                            height: parent.height;
+                                            text: root.preset-tab == 1
+                                                ? @tr("No saved presets. Use Save preset in Custom.")
+                                                : @tr("No presets available. Load the Hyprland plugin.");
+                                            color: Theme.text-muted;
+                                            font-size: Theme.font-sm;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
                                     }
                                 }
 

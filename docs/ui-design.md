@@ -93,6 +93,10 @@ rinominati senza aggiornare `ui_bridge.rs`.
   verde del filtro proprio.
 - `PresetRow.user: bool` distingue i preset salvati dall’utente da quelli
   integrati del plugin.
+- `MainWindow.preset-tab`, `user-preset-count`, `builtin-preset-applied` e
+  `user-preset-applied` alimentano il controllo segmentato **Predefiniti /
+  I tuoi**; `preset-tab-changed(int)` cambia gruppo. Il puntino sul tab
+  nascosto indica dove si trova il filtro attivo.
 - `MainWindow.preset-dialog-visible`, `preset-dialog-error`, `preset-values`
   e `preset-name` descrivono il dialogo di salvataggio;
   `open-preset-dialog()`, `save-preset(string)` e

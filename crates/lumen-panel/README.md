@@ -23,11 +23,14 @@ Il pannello:
   Flatpak e Snap;
 - mostra i preset come tessere con miniature segnaposto disegnate in Slint;
 - il pulsante **Salva preset** nella card **Personalizzato** salva luce,
-  calore, contrasto e saturazione con un nome scelto dall’utente. I preset salvati vivono
-  in `$XDG_CONFIG_HOME/lumen/presets.json` (al massimo 32), si applicano con
-  trial e mostrano il proprio nome in badge, pillola e sistema. Salvare non
-  applica né conferma alcun filtro; l’eliminazione dalla UI non è ancora
-  disponibile;
+  calore, contrasto e saturazione con un nome scelto dall’utente. I preset
+  salvati vivono in `$XDG_CONFIG_HOME/lumen/presets.json` (al massimo 32) e
+  sono separati dai preset integrati tramite il controllo **Predefiniti /
+  I tuoi**. Dopo il salvataggio il pannello passa a **I tuoi**; un puntino sul
+  tab nascosto segnala il gruppo del filtro attivo. I due tab condividono la
+  stessa altezza della griglia, così la card **Personalizzato** non si sposta
+  cambiando gruppo. Salvare non applica né conferma alcun filtro;
+  l’eliminazione dalla UI non è ancora disponibile;
 - in cima alla sidebar offre il bersaglio **Tutto il sistema**, con badge del
   preset e interruttore on/off nella stessa riga. L’interruttore riattiva
   l’ultimo preset di sistema; se non ce n’è uno, apre il bersaglio per

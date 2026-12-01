@@ -31,6 +31,33 @@ pub enum TrialTarget {
     System,
 }
 
+/// Which group of presets the grid currently shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresetTab {
+    /// Presets compiled into the Hyprland plugin.
+    BuiltIn,
+    /// Presets saved by the user in the panel.
+    User,
+}
+
+impl PresetTab {
+    /// Index used by the Slint segmented control.
+    pub const fn index(self) -> i32 {
+        match self {
+            Self::BuiltIn => 0,
+            Self::User => 1,
+        }
+    }
+
+    /// Maps the Slint index back to a tab.
+    pub const fn from_index(index: i32) -> Self {
+        match index {
+            1 => Self::User,
+            _ => Self::BuiltIn,
+        }
+    }
+}
+
 /// One trial currently shown in the panel.
 pub struct PendingTrial {
     pub target: TrialTarget,
@@ -65,6 +92,7 @@ pub struct PanelState {
     screen_shader: Result<Option<HyprlandScreenShader>, CoreError>,
     presets: Vec<String>,
     user_presets: Vec<UserPreset>,
+    preset_tab: PresetTab,
     selected_preset: Option<String>,
     preset_dialog_open: bool,
     preset_dialog_error: Option<Notice>,
@@ -109,6 +137,7 @@ impl PanelState {
             screen_shader: Ok(None),
             presets: Vec::new(),
             user_presets,
+            preset_tab: PresetTab::BuiltIn,
             selected_preset: None,
             preset_dialog_open: false,
             preset_dialog_error: None,
@@ -147,6 +176,47 @@ impl PanelState {
     /// Presets saved by the user in the panel.
     pub fn user_presets(&self) -> &[UserPreset] {
         &self.user_presets
+    }
+
+    /// Group currently shown in the preset grid.
+    pub const fn preset_tab(&self) -> PresetTab {
+        self.preset_tab
+    }
+
+    /// Changes the visible preset group.
+    pub fn set_preset_tab(&mut self, tab: PresetTab) {
+        self.preset_tab = tab;
+    }
+
+    /// Number of compiled presets, excluding the parameterized `custom` entry.
+    pub fn builtin_preset_count(&self) -> usize {
+        self.presets
+            .iter()
+            .filter(|preset| preset.as_str() != CUSTOM_PRESET)
+            .count()
+    }
+
+    /// Number of presets saved by the user.
+    pub const fn user_preset_count(&self) -> usize {
+        self.user_presets.len()
+    }
+
+    /// True when the active filter is one of the compiled presets.
+    pub fn builtin_preset_applied(&self) -> bool {
+        self.active_filter().is_some_and(|(preset, _)| {
+            preset != CUSTOM_PRESET && self.presets.iter().any(|known| known == preset)
+        })
+    }
+
+    /// True when the active filter is a saved preset or matches its parameters.
+    pub fn user_preset_applied(&self) -> bool {
+        self.active_filter().is_some_and(|(preset, params)| {
+            self.user_presets.iter().any(|saved| saved.id == preset)
+                || (preset == CUSTOM_PRESET
+                    && params.is_some_and(|params| {
+                        presets::matching_preset(&self.user_presets, params).is_some()
+                    }))
+        })
     }
 
     /// True while the save-preset dialog is open.
@@ -250,6 +320,31 @@ impl PanelState {
         self.filters.iter().find(|filter| filter.address == address)
     }
 
+    /// Active filter on the selected target, with its parameters.
+    fn active_filter(&self) -> Option<(&str, Option<FilterParams>)> {
+        if self.system_selected {
+            if !self.system.active || self.system.preset.is_empty() {
+                return None;
+            }
+            Some((self.system.preset.as_str(), self.system.params))
+        } else {
+            self.selected_address
+                .as_deref()
+                .and_then(|address| self.filter_for(address))
+                .map(|filter| (filter.preset.as_str(), filter.params))
+        }
+    }
+
+    /// Preset identifier active on the selected target.
+    pub fn applied_preset(&self) -> Option<&str> {
+        self.active_filter().map(|(preset, _)| preset)
+    }
+
+    /// Parameters of the active filter, when it uses `custom`.
+    pub fn applied_params(&self) -> Option<FilterParams> {
+        self.active_filter().and_then(|(_, params)| params)
+    }
+
     /// True when the selected target runs the custom preset.
     pub fn custom_active(&self) -> bool {
         if self.system_selected {
@@ -324,6 +419,7 @@ impl PanelState {
         }
 
         self.user_presets = updated;
+        self.preset_tab = PresetTab::User;
         self.selected_preset = Some(preset.id);
         self.preset_dialog_open = false;
         self.preset_dialog_error = None;
@@ -334,15 +430,8 @@ impl PanelState {
 
     /// True when the active custom parameters belong to a saved preset.
     pub fn custom_matches_saved_preset(&self) -> bool {
-        let params = if self.system_selected {
-            self.system.params
-        } else {
-            self.selected_address
-                .as_deref()
-                .and_then(|address| self.filter_for(address))
-                .and_then(|filter| filter.params)
-        };
-        params.is_some_and(|params| presets::matching_preset(&self.user_presets, params).is_some())
+        self.applied_params()
+            .is_some_and(|params| presets::matching_preset(&self.user_presets, params).is_some())
     }
 
     /// Display name for a plugin preset or a saved preset.
@@ -489,6 +578,9 @@ impl PanelState {
             return;
         }
         self.selected_preset = Some(name.to_owned());
+        if self.user_presets.iter().any(|preset| preset.id == name) {
+            self.preset_tab = PresetTab::User;
+        }
         if name == CUSTOM_PRESET {
             self.sync_custom_from_selection();
         }
