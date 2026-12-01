@@ -228,6 +228,14 @@ impl HyprlandController {
         Ok(windows)
     }
 
+    /// Returns windows from most to least recently focused.
+    /// Focus history is exposed separately so callers need not infer it from
+    /// the alphabetically sorted window list.
+    pub fn focus_history(&self) -> Result<Vec<HyprlandWindow>, CoreError> {
+        let raw = run_hyprctl(&["-j", "clients"])?;
+        parse_focus_history(&raw)
+    }
+
     /// Returns the currently focused window, if any.
     pub fn active_window(&self) -> Result<Option<HyprlandWindow>, CoreError> {
         let raw = run_hyprctl(&["-j", "activewindow"])?;
@@ -864,6 +872,8 @@ fn truncate_chars(value: &str, max_chars: usize) -> String {
 
 #[derive(Debug, Deserialize)]
 struct RawWindow {
+    #[serde(default, rename = "focusHistoryID")]
+    focus_history_id: Option<i64>,
     #[serde(default)]
     address: Option<String>,
     #[serde(default)]
@@ -882,6 +892,23 @@ struct RawWindow {
     mapped: bool,
     #[serde(default)]
     hidden: bool,
+}
+
+fn parse_focus_history(raw: &str) -> Result<Vec<HyprlandWindow>, CoreError> {
+    let mut windows: Vec<RawWindow> = serde_json::from_str(raw)
+        .map_err(|err| CoreError::BackendFailure {
+            backend: "hyprland",
+            detail: format!("failed to parse focus history: {err}"),
+        })?;
+    if windows.len() > MAX_HYPRLAND_WINDOWS {
+        return Err(CoreError::CapacityExceeded {
+            resource: "hyprland_windows",
+            limit: MAX_HYPRLAND_WINDOWS,
+        });
+    }
+    windows.retain(|window| window.focus_history_id.is_some_and(|rank| rank >= 0));
+    windows.sort_by_key(|window| window.focus_history_id);
+    Ok(windows.into_iter().filter_map(RawWindow::into_window).collect())
 }
 
 #[derive(Debug, Deserialize)]
@@ -925,6 +952,19 @@ impl RawWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focus_history_uses_compositor_rank_and_ignores_missing_or_negative_ranks() {
+        let windows = parse_focus_history(r#"[
+            {"address":"old","focusHistoryID":5},
+            {"address":"unknown"},
+            {"address":"recent","focusHistoryID":0},
+            {"address":"unused","focusHistoryID":-1}
+        ]"#).unwrap_or_default();
+        assert_eq!(windows.iter().map(|window| window.address.as_str()).collect::<Vec<_>>(),
+            vec!["recent", "old"]);
+        assert!(parse_focus_history("invalid").is_err());
+    }
 
     fn window(address: &str, class: &str, title: &str) -> HyprlandWindow {
         HyprlandWindow {

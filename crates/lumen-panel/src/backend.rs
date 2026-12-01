@@ -90,6 +90,11 @@ impl ActiveFilter {
 
 /// Compositor-independent operations needed by the panel.
 pub trait FilterBackend {
+    /// Window to edit when opening the panel. None preserves the current target.
+    /// Adapters may use focus history when a desktop launcher owns the focus.
+    fn activation_target(&self) -> Result<Option<WindowEntry>, CoreError> {
+        self.active_window()
+    }
     fn ensure_ready(&self) -> Result<(), CoreError>;
     fn list_windows(&self) -> Result<Vec<WindowEntry>, CoreError>;
     fn active_window(&self) -> Result<Option<WindowEntry>, CoreError>;
@@ -141,6 +146,21 @@ impl HyprlandBackend {
 }
 
 impl FilterBackend for HyprlandBackend {
+    fn activation_target(&self) -> Result<Option<WindowEntry>, CoreError> {
+        let active = self.controller.active_window()?;
+        if active.as_ref().is_some_and(|window| is_panel_app(&window.class)) {
+            return Ok(None);
+        }
+        if let Some(window) = active
+            && window.mapped && !window.hidden && !is_launcher(&window.class)
+        {
+            return Ok(Some(map_window(window)));
+        }
+        Ok(self.controller.focus_history()?.into_iter()
+            .find(|window| window.mapped && !window.hidden
+                && !is_panel_app(&window.class) && !is_launcher(&window.class))
+            .map(map_window))
+    }
     fn ensure_ready(&self) -> Result<(), CoreError> {
         if self.controller.plugin_loaded()? {
             return Ok(());
@@ -254,6 +274,16 @@ impl FilterBackend for HyprlandBackend {
     fn clear_system(&self) -> Result<(), CoreError> {
         self.controller.clear_system_filter()
     }
+}
+
+fn is_panel_app(class: &str) -> bool {
+    class.eq_ignore_ascii_case("lumen-panel") || class.eq_ignore_ascii_case("Lumen")
+}
+
+fn is_launcher(class: &str) -> bool {
+    // shortcut: known window-based launchers only, extend when another app ID is reported.
+    ["rofi", "wofi", "fuzzel", "walker", "tofi", "anyrun"]
+        .iter().any(|launcher| class.eq_ignore_ascii_case(launcher))
 }
 
 fn map_window(window: HyprlandWindow) -> WindowEntry {

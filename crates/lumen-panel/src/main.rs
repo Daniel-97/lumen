@@ -28,8 +28,9 @@ pub use generated_ui::*;
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::mpsc;
+
+use backend::{FilterBackend, HyprlandBackend};
 
 fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -40,26 +41,39 @@ fn main() -> Result<(), slint::PlatformError> {
         return run_system_flag(true);
     }
 
-    if instance::notify_existing("show") {
-        return Ok(());
-    }
-
-    let initial_active = lumen_linux::hyprland::HyprlandController::new()
-        .active_window()
+    // Capture focus before constructing/showing any UI, also when forwarding
+    // to the existing process. Desktop specifics stay inside the adapter.
+    let backend: Box<dyn FilterBackend> = Box::new(HyprlandBackend::new());
+    let initial_active = backend
+        .activation_target()
         .ok()
         .flatten()
         .map(|window| window.address);
+    let request = instance::ShowRequest {
+        target: initial_active.clone(),
+    };
+    if instance::notify_existing(&request) {
+        return Ok(());
+    }
 
     let ui = MainWindow::new()?;
     let _ = slint::set_xdg_app_id("lumen-panel");
-    let state = Rc::new(RefCell::new(controller::PanelState::new(initial_active)));
+    let state = Rc::new(RefCell::new(controller::PanelState::new(
+        backend, initial_active,
+    )));
 
-    let show_requested = Arc::new(AtomicBool::new(false));
-    if let Err(err) = instance::start_listener(Arc::clone(&show_requested)) {
+    let (show_sender, show_requested) = mpsc::channel();
+    if let Err(err) = instance::start_listener(show_sender) {
         state.borrow_mut().note_error("Single-instance socket", err);
     }
 
     let _runtime = ui_bridge::bind(&ui, Rc::clone(&state), show_requested);
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.invoke_reveal_selected_window();
+        }
+    });
     let result = ui.run();
     let _ = std::fs::remove_file(instance::socket_path());
     result

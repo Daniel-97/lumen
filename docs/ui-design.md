@@ -4,6 +4,32 @@ Il pannello è una UI **Slint**: il layout e lo stile vivono in file `.slint`
 dichiarativi, la logica resta in Rust. Questo è il punto di hand-off per un
 design fatto da un altro modello o da un designer.
 
+## Confine tra UI e desktop
+
+`lumen-core` contiene dominio e porte senza dipendenze da Hyprland. Il
+pannello usa `FilterBackend`; il controller riceve `Box<dyn FilterBackend>`
+dal punto di avvio, senza costruire un adapter concreto.
+
+All’apertura, `FilterBackend::activation_target()` restituisce un bersaglio
+opaco prima che Slint acquisisca il focus. La richiesta passa anche
+all’istanza già aperta tramite il socket, senza interpretare l’identificatore.
+Solo l’adapter Hyprland usa `hyprctl` e `focusHistoryID`; ignora Lumen e i
+launcher riconosciuti. I launcher layer-shell normalmente non compaiono tra
+i client. Non si può riconoscere automaticamente qualsiasi launcher dal nome:
+la lista dei launcher con finestra è limitata a quelli noti.
+
+La portabilità del pannello non è ancora completa: il contratto usa ancora
+`FilterParams`, `HyprlandSystemState` e `HyprlandScreenShader` del modulo
+Hyprland. Per aggiungere altri desktop, i prossimi interventi sono:
+
+1. spostare parametri e stato dei filtri in tipi condivisi indipendenti;
+2. separare l’introspezione della taratura Hyprland dalle operazioni comuni;
+3. esporre le capacità dei backend e scegliere l’adapter all’avvio, senza
+   mostrare controlli che il desktop non può supportare.
+
+GNOME e KDE richiedono adapter propri: Wayland non offre un protocollo
+universale per elencare e filtrare le finestre di tutti i compositor.
+
 ## File
 
 | File | Ruolo |

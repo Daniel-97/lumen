@@ -9,8 +9,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use slint::{Color, ComponentHandle, Image, ModelRc, VecModel};
@@ -18,6 +17,7 @@ use slint::{Color, ComponentHandle, Image, ModelRc, VecModel};
 use crate::controller::{preset_label, PanelState, PresetTab, TrialTarget};
 use crate::backend::WindowEntry;
 use crate::i18n::{Language, Preference};
+use crate::instance::ShowRequest;
 use crate::presets::params_match;
 use crate::preview;
 use crate::{FilterRow, MainWindow, PresetRow, WindowRow};
@@ -49,7 +49,7 @@ impl IconCache {
 pub fn bind(
     ui: &MainWindow,
     state: Rc<RefCell<PanelState>>,
-    show_requested: Arc<AtomicBool>,
+    show_requested: Receiver<ShowRequest>,
 ) -> PanelRuntime {
     let icons = Rc::new(RefCell::new(IconCache::default()));
 
@@ -222,8 +222,13 @@ pub fn bind(
             let Some(ui) = weak_timer.upgrade() else {
                 return;
             };
-            if show_requested.swap(false, Ordering::SeqCst) {
+            if let Some(request) = show_requested.try_iter().last() {
+                state_timer
+                    .borrow_mut()
+                    .activate_target(request.target.as_deref());
+                sync_ui(&ui, &state_timer.borrow(), &mut icons_timer.borrow_mut());
                 let _ = ui.show();
+                ui.invoke_reveal_selected_window();
             }
 
             let state_changed = state_timer.borrow_mut().tick();
@@ -275,6 +280,15 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     let language = state.language();
     ui.set_language_index(state.language_preference().index());
     ui.set_windows(ModelRc::new(VecModel::from(window_rows(state, icons))));
+    let index = state.windows().iter()
+        .filter(|window| state.search().is_empty() || window.matches(state.search()))
+        .position(|window| {
+            !state.system_selected()
+                && state.selected_address() == Some(window.address.as_str())
+        });
+    ui.set_selected_window_index(
+        index.and_then(|index| i32::try_from(index).ok()).unwrap_or(-1),
+    );
     ui.set_presets(ModelRc::new(VecModel::from(preset_rows(state))));
     ui.set_filters(ModelRc::new(VecModel::from(filter_rows(state))));
     ui.set_preset_tab(state.preset_tab().index());

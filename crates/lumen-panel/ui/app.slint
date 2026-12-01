@@ -1341,6 +1341,16 @@ component PresetTabs inherits Rectangle {
 // ---------------------------------------------------------------------------
 
 export component MainWindow inherits Window {
+    in property <int> selected-window-index: -1;
+
+    public function reveal-selected-window() {
+        if (root.selected-window-index >= 0) {
+            window-list.content-y = Math.clamp(
+                window-list.content-y,
+                -root.selected-window-index * Theme.row-height,
+                Math.min(0px, window-list.height - (root.selected-window-index + 1) * Theme.row-height));
+        }
+    }
     title: @tr("Lumen — window filters");
     preferred-width: 1040px;
     preferred-height: 720px;
@@ -1801,7 +1811,7 @@ export component MainWindow inherits Window {
                         Rectangle {
                             vertical-stretch: 1;
 
-                            ListView {
+                            window-list := ListView {
                                 x: 0px;
                                 y: 0px;
                                 width: parent.width;

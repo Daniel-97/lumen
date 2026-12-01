@@ -11,6 +11,11 @@ cargo run -p lumen-panel
 
 Il pannello:
 
+- si apre sulla finestra attiva prima del lancio, anche quando viene richiamata
+  un’istanza già aperta. La selezione viene portata in vista nella sidebar;
+  una ricerca precedente viene cancellata per non nascondere il bersaglio.
+  Richiamarlo con Lumen già in focus mantiene la selezione. Non applica filtri
+  e non conferma o annulla trial; un dialogo aperto mantiene la precedenza;
 - carica automaticamente il plugin installato in
   `$XDG_DATA_HOME/lumen/hyprland/lumen-hyprland.so`
   (oppure `$LUMEN_HYPRLAND_PLUGIN`);

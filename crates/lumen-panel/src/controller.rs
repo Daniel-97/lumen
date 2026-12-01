@@ -11,7 +11,7 @@ use lumen_core::types::CoreError;
 use lumen_linux::hyprland::{FilterParams, HyprlandScreenShader, HyprlandSystemState};
 
 use crate::app_names::AppNames;
-use crate::backend::{ActiveFilter, FilterBackend, HyprlandBackend, WindowEntry};
+use crate::backend::{ActiveFilter, FilterBackend, WindowEntry};
 use crate::i18n::{Language, Notice, Preference};
 use crate::presets::{self, PresetError, UserPreset};
 
@@ -116,14 +116,14 @@ pub struct PanelState {
 
 impl PanelState {
     /// Creates the state, loads the plugin and performs the first refresh.
-    pub fn new(initial_active: Option<String>) -> Self {
+    pub fn new(backend: Box<dyn FilterBackend>, initial_active: Option<String>) -> Self {
         let language_preference = Preference::load();
         let (user_presets, presets_error) = match presets::load() {
             Ok(presets) => (presets, None),
             Err(err) => (Vec::new(), Some(err)),
         };
         let mut state = Self {
-            backend: Box::new(HyprlandBackend::new()),
+            backend,
             app_names: AppNames::new(),
             windows: Vec::new(),
             active_address: initial_active.clone(),
@@ -618,6 +618,26 @@ impl PanelState {
             self.sync_custom_from_selection();
         }
         self.last_refresh = Instant::now();
+    }
+
+    /// Retargets an explicit activation request without applying a filter.
+    /// A missing/closed target preserves the existing selection. An active
+    /// dialog owns the interaction and is not displaced by another launch.
+    pub fn activate_target(&mut self, target: Option<&str>) {
+        if self.preset_dialog_open || self.preset_delete_visible() {
+            return;
+        }
+        let Some(target) = target else {
+            return;
+        };
+        self.refresh_windows();
+        if !self.windows.iter().any(|window| window.address == target) {
+            return;
+        }
+        self.search.clear();
+        if self.system_selected || self.selected_address.as_deref() != Some(target) {
+            self.select_window(target);
+        }
     }
 
     /// Selects the focused window.
@@ -1466,10 +1486,15 @@ fn validation_notice(error: PresetError) -> Notice {
     }
 }
 
-fn is_panel_window(window: &WindowEntry) -> bool {    window.class.eq_ignore_ascii_case("lumen-panel")
+fn is_panel_window(window: &WindowEntry) -> bool {
+    window.class.eq_ignore_ascii_case("lumen-panel")
         || window.class.eq_ignore_ascii_case("Lumen")
         || window
             .title
             .contains("Lumen — filtri per finestra")
         || window.title.contains("Lumen — window filters")
 }
+
+#[cfg(test)]
+#[path = "controller_activation_tests.rs"]
+mod activation_tests;
