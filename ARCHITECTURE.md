@@ -35,6 +35,12 @@ Porting concettuale di Lumen su **Linux Wayland**, compatibile al 100% con quals
   volta; `lumen-cli confirm` conferma quello corrente.
 
 ## Struttura a Fasi
+Il pannello usa un contratto indipendente dal compositor (`FilterBackend`).
+Parametri e stato dei filtri sono in `lumen-core::filters`; il rilevamento della
+sessione seleziona l'adapter disponibile. I dettagli Hyprland (plugin, focus,
+shader e codifica IPC) restano negli adapter. La taratura esterna è opzionale
+e descritta tramite dati comuni; non è parte dei preset utente.
+
 1. **Milestone 1 (Completata):** Core puro + Controllo unificato luminosità hardware (`sysfs`/`logind` + `DDC/CI`) + Pianificatore Ultra-Dimming + Matematica Temperatura Colore / LUT / Shadow Boost.
 2. **Milestone 2 (Completata):** Backend Wayland puro (`wlr-gamma-control`, overlay click-through `wlr-layer-shell` / XDG fallback) + HUD leggero.
 3. **Milestone 3 (In corso):** Motore shader portabile (`wgpu`: Vulkan + fallback GLES3) con modalità "Cinema / E-reader":

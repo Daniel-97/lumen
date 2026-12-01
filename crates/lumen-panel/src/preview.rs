@@ -4,7 +4,7 @@
 //! the `custom` shader on the neutral page, ink and link colours. It is a
 //! preview, not a pixel-accurate render.
 
-use lumen_linux::hyprland::FilterParams;
+use lumen_core::filters::FilterParams;
 
 /// RGB preview colours for one preset thumbnail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

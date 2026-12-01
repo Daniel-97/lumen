@@ -28,8 +28,6 @@ pub use generated_ui::*;
 
 use std::sync::mpsc;
 
-use backend::{FilterBackend, HyprlandBackend};
-
 fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--system-off") {
@@ -41,7 +39,8 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Capture focus before constructing/showing any UI, also when forwarding
     // to the existing process. Desktop specifics stay inside the adapter.
-    let backend: Box<dyn FilterBackend> = Box::new(HyprlandBackend::new());
+    let backend =
+        backend::for_session().map_err(|err| slint::PlatformError::Other(err.to_string()))?;
     let initial_active = backend
         .activation_target()
         .ok()
@@ -89,13 +88,12 @@ fn main() -> Result<(), slint::PlatformError> {
     result
 }
 
-/// Emergency system toggle/off usable from a Hyprland bind without the UI.
+/// Emergency system toggle/off usable from a desktop shortcut without the UI.
 fn run_system_flag(toggle: bool) -> Result<(), slint::PlatformError> {
-    use crate::backend::{FilterBackend, HyprlandBackend};
-
-    let backend = HyprlandBackend::new();
+    let backend =
+        backend::for_session().map_err(|err| slint::PlatformError::Other(err.to_string()))?;
     if let Err(err) = backend.ensure_ready() {
-        eprintln!("lumen-panel: plugin non disponibile: {err}");
+        eprintln!("lumen-panel: backend non disponibile: {err}");
         std::process::exit(1);
     }
 

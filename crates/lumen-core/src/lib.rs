@@ -5,6 +5,7 @@
 
 pub mod cinema;
 pub mod color;
+pub mod filters;
 pub mod planner;
 pub mod ports;
 pub mod service;

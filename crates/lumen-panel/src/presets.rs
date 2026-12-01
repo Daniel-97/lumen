@@ -1,15 +1,15 @@
 //! Saved custom filter presets.
 //!
-//! The plugin only knows its compiled GLSL presets, so a saved preset is a
+//! The backend exposes built-in presets, so a saved preset is a
 //! stable identifier plus the four `custom` parameters. Applying one goes
-//! through the existing `custom` pipeline; no plugin change is required.
+//! through the existing `custom` pipeline; no backend change is required.
 
 use std::fmt;
 use std::fs;
 use std::io;
 use std::path::Path;
 
-use lumen_linux::hyprland::FilterParams;
+use lumen_core::filters::FilterParams;
 use serde::{Deserialize, Serialize};
 
 use crate::paths;
@@ -94,7 +94,7 @@ impl fmt::Display for PresetError {
     }
 }
 
-/// Round every parameter to the two decimals reported by the plugin.
+/// Round every parameter to the panel's two-decimal precision.
 pub fn round_params(params: FilterParams) -> FilterParams {
     let round = |value: f32| (value * 100.0).round() / 100.0;
     FilterParams {
@@ -105,7 +105,7 @@ pub fn round_params(params: FilterParams) -> FilterParams {
     }
 }
 
-/// Compare parameters at the plugin's two-decimal precision.
+/// Compare parameters at the panel's two-decimal precision.
 pub fn params_match(left: FilterParams, right: FilterParams) -> bool {
     let cents = |value: f32| {
         if value.is_finite() {
@@ -397,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn rounds_and_matches_plugin_precision() {
+    fn rounds_and_matches_panel_precision() {
         let rounded = round_params(FilterParams {
             brightness: 0.855,
             contrast: 1.004,

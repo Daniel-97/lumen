@@ -23,7 +23,7 @@ fn window(id: &str) -> WindowEntry {
         icon_path: None,
         title: id.to_owned(),
         geometry: "800x600+0+0".to_owned(),
-        workspace: 1,
+        workspace: Some("1".to_owned()),
         visible: true,
     }
 }
@@ -51,17 +51,14 @@ impl FilterBackend for TestBackend {
             params: Some(FilterParams::NEUTRAL),
         }])
     }
-    fn system_state(&self) -> Result<HyprlandSystemState, CoreError> {
-        Ok(HyprlandSystemState {
+    fn system_state(&self) -> Result<SystemFilterState, CoreError> {
+        Ok(SystemFilterState {
             active: false,
             confirmed: true,
             preset: String::new(),
             params: None,
             remaining_ms: 0,
         })
-    }
-    fn configured_screen_shader(&self) -> Result<Option<HyprlandScreenShader>, CoreError> {
-        Ok(None)
     }
     fn update_custom(&self, _: &str, _: FilterParams, trial_seconds: u64) -> Result<(), CoreError> {
         self.updates
@@ -91,6 +88,7 @@ impl FilterBackend for TestBackend {
 fn activation_is_backend_injected_and_preserves_a_pending_trial() {
     let mut state = PanelState::new(Box::new(TestBackend::default()), Some("second".to_owned()));
     assert_eq!(state.selected_address(), Some("second"));
+    assert_eq!(state.calibration(), Ok(None));
     state.pending = Some(PendingTrial {
         target: TrialTarget::Window("second".to_owned()),
         label: "second".to_owned(),

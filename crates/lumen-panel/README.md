@@ -1,7 +1,9 @@
 # Lumen — pannello Slint
 
-Pannello portabile (Slint) per gestire i filtri del plugin Hyprland, sia
-per-finestra sia globali su tutto il sistema.
+Pannello portabile (Slint) per gestire filtri per-finestra e globali tramite
+un adapter desktop. Oggi è implementato solo quello Hyprland: viene scelto
+all'avvio rilevando la sessione. Sugli altri desktop il pannello segnala
+che manca l'integrazione, senza tentare di caricare il plugin Hyprland.
 
 ## Avvio
 
@@ -9,7 +11,7 @@ per-finestra sia globali su tutto il sistema.
 cargo run -p lumen-panel
 ```
 
-Il pannello:
+Con l'adapter Hyprland il pannello:
 
 - si apre sulla finestra attiva prima del lancio, anche quando viene richiamata
   un’istanza già aperta. La selezione viene portata in vista nella sidebar;
@@ -44,7 +46,7 @@ Il pannello:
   l’ultimo preset di sistema; se non ce n’è uno, apre il bersaglio per
   sceglierlo. Un preset neutro può essere abilitato, ma non mostra i badge
   «sistema» sulle finestre;
-- in **Tutto il sistema**, **Taratura Hyprland** mostra in sola lettura
+- in **Tutto il sistema**, **Taratura del desktop** mostra in sola lettura
   saturazione, contrasto e temperatura configurati in `vibrancy.frag`, oppure
   il nome di un altro shader configurato. Questi valori sono separati da
   **Personalizzato**; un effetto globale di Lumen usa il proprio shader finale;

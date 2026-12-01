@@ -103,8 +103,8 @@ msgstr "Rimuovi l'effetto di sistema"
 msgid "Remove the filter from the selected window"
 msgstr "Rimuovi il filtro dalla finestra selezionata"
 
-msgid "Hyprland calibration"
-msgstr "Taratura Hyprland"
+msgid "Desktop calibration"
+msgstr "Taratura del desktop"
 
 msgid "No window selected"
 msgstr "Nessuna finestra selezionata"
@@ -115,8 +115,8 @@ msgstr "Scegli una finestra dalla lista."
 msgid "Presets"
 msgstr "Preset"
 
-msgid "No presets available. Load the Hyprland plugin."
-msgstr "Nessun preset disponibile: carica il plugin Hyprland."
+msgid "No presets available. Check the desktop integration."
+msgstr "Nessun preset disponibile: controlla l’integrazione con il desktop."
 
 msgid "Type to search · Esc clears · Ctrl+Enter applies · Ctrl+R refreshes · ↑↓ windows"
 msgstr "Digita per cercare · Esc cancella la ricerca · Ctrl+Enter applica · Ctrl+R aggiorna · ↑↓ finestre"
@@ -136,8 +136,8 @@ msgstr "Impossibile salvare la lingua"
 msgid "Single-instance socket"
 msgstr "Socket dell'istanza del pannello"
 
-msgid "Plugin unavailable"
-msgstr "Plugin non disponibile"
+msgid "Desktop integration unavailable"
+msgstr "Integrazione con il desktop non disponibile"
 
 msgid "Select a preset."
 msgstr "Seleziona un preset."
@@ -265,8 +265,8 @@ msgstr "neutra"
 msgid "Saturation {0} · Contrast {1} · Temperature {2}"
 msgstr "Saturazione {0} · Contrasto {1} · Temperatura {2}"
 
-msgid "No shader configured"
-msgstr "Nessuno shader configurato"
+msgid "No external calibration reported"
+msgstr "Nessuna taratura esterna segnalata"
 
 msgid "Information unavailable"
 msgstr "Informazioni non disponibili"

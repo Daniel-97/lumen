@@ -236,7 +236,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     configure_shader("shader samples/other shader.frag")
     wait_until(lambda: "other shader.frag" in accessibility(), replacement_panel)
     configure_shader("")
-    wait_until(lambda: "Nessuno shader configurato" in accessibility(), replacement_panel)
+    wait_until(lambda: "Nessuna taratura esterna segnalata" in accessibility(), replacement_panel)
     print("Panel shows calibration, refreshes changed values, and handles unknown/missing shaders.", flush=True)
 
     replacement_panel.terminate()
@@ -509,7 +509,8 @@ void main() { fragColor = texture(tex, v_texcoord); }
     else:
         raise AssertionError(f"Panel did not resize: {panels}")
     assert len(panels) == 1, panels
-    system("set", "night", "30")
+    # AT-SPI keyboard traversal can take over 30s on a loaded runner.
+    system("set", "night", "120")
     wait_until(lambda: "button: Tieni" in accessibility(), panel)
     focus_language()
     key("Down")

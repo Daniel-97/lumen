@@ -1,6 +1,6 @@
 //! Resolves compositor app ids to human-readable application names.
 //!
-//! Hyprland reports reverse-DNS app ids such as `com.mitchell.ghostty`.
+//! Desktops report reverse-DNS app ids such as `com.mitchell.ghostty`.
 //! Desktop entries carry the user-facing `Name=`, so we index the standard XDG
 //! application directories once and fall back to a cleaned-up last segment.
 

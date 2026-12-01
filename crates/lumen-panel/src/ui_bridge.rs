@@ -183,7 +183,7 @@ pub fn bind(
         let actions = actions.clone();
         move || {
             if let Some(ui) = weak.upgrade() {
-                let params = lumen_linux::hyprland::FilterParams {
+                let params = lumen_core::filters::FilterParams {
                     brightness: ui.get_brightness(),
                     contrast: ui.get_contrast(),
                     saturation: ui.get_saturation(),
@@ -297,13 +297,13 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     };
     ui.set_system_preset(system_label.clone().into());
     if system_selected {
-        let mut calibration = match state.screen_shader() {
-            Ok(Some(shader)) => match shader.vibrancy {
+        let mut calibration = match state.calibration() {
+            Ok(Some(calibration)) => match calibration.values {
                 Some(values) => {
-                    let temperature = if values.warmth == 0.0 {
+                    let temperature = if values.temperature == 0.0 {
                         language.tr("neutral").to_owned()
                     } else {
-                        language.decimal(format!("{:+.2}", values.warmth))
+                        language.decimal(format!("{:+.2}", values.temperature))
                     };
                     let saturation = language.decimal(format!("{:.2}", values.saturation));
                     let contrast = language.decimal(format!("{:.2}", values.contrast));
@@ -312,12 +312,16 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
                         &[&saturation, &contrast, &temperature],
                     )
                 }
-                None => shader.name.clone(),
+                None => calibration.name.clone(),
             },
-            Ok(None) => language.tr("No shader configured").to_owned(),
+            Ok(None) => language.tr("No external calibration reported").to_owned(),
             Err(_) => language.tr("Information unavailable").to_owned(),
         };
-        if state.system_active() && state.screen_shader().is_ok_and(|shader| shader.is_some()) {
+        if state.system_active()
+            && state.calibration().is_ok_and(|calibration| {
+                calibration.is_some_and(|calibration| calibration.replaced_by_system_filter)
+            })
+        {
             calibration.push('\n');
             calibration.push_str(
                 language.tr("Lumen's system filter replaces this calibration while active."),
@@ -501,8 +505,8 @@ fn window_rows(state: &PanelState, icons: &mut IconCache) -> Vec<WindowRow> {
 }
 
 fn window_detail(window: &WindowEntry, language: Language) -> String {
-    let workspace = if window.workspace > 0 {
-        language.format("Desktop {0}", &[&window.workspace.to_string()])
+    let workspace = if let Some(name) = &window.workspace {
+        language.format("Desktop {0}", &[name])
     } else {
         language.tr("Special desktop").to_owned()
     };
@@ -571,15 +575,23 @@ mod tests {
             icon_path: None,
             title: "Documentation".to_owned(),
             geometry: "1280x720+0+0".to_owned(),
-            workspace: 2,
+            workspace: Some("2".to_owned()),
             visible: true,
         };
         assert_eq!(
             window_detail(&window, Language::English),
             "Firefox · Desktop 2 · 1280x720"
         );
+        let named = WindowEntry {
+            workspace: Some("Work".to_owned()),
+            ..window.clone()
+        };
+        assert_eq!(
+            window_detail(&named, Language::English),
+            "Firefox · Desktop Work · 1280x720"
+        );
         let special = WindowEntry {
-            workspace: -99,
+            workspace: None,
             ..window
         };
         assert_eq!(

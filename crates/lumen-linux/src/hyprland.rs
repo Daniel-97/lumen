@@ -9,6 +9,11 @@ use serde::Deserialize;
 
 mod screen_shader;
 pub use screen_shader::{HyprlandScreenShader, VibrancyCalibration};
+// Keep existing adapter imports compatible; these types belong to the domain.
+pub use lumen_core::filters::{
+    FilterParams, MAX_BRIGHTNESS, MAX_CONTRAST, MAX_SATURATION, MAX_TEMPERATURE, MIN_BRIGHTNESS,
+    MIN_CONTRAST, MIN_SATURATION, MIN_TEMPERATURE, SystemFilterState as HyprlandSystemState,
+};
 
 /// Maximum windows accepted from `hyprctl clients -j`.
 pub const MAX_HYPRLAND_WINDOWS: usize = 256;
@@ -25,68 +30,14 @@ pub const MAX_HYPRLAND_PRESETS: usize = 64;
 /// Maximum active filters accepted from the plugin.
 pub const MAX_HYPRLAND_FILTERS: usize = 64;
 
-/// Brightness range accepted by the plugin's custom filter.
-pub const MIN_BRIGHTNESS: f32 = 0.30;
-/// Brightness range accepted by the plugin's custom filter.
-pub const MAX_BRIGHTNESS: f32 = 1.50;
-/// Contrast range accepted by the plugin's custom filter.
-pub const MIN_CONTRAST: f32 = 0.50;
-/// Contrast range accepted by the plugin's custom filter.
-pub const MAX_CONTRAST: f32 = 1.80;
-/// Saturation range accepted by the plugin's custom filter.
-pub const MIN_SATURATION: f32 = 0.00;
-/// Saturation range accepted by the plugin's custom filter.
-pub const MAX_SATURATION: f32 = 1.80;
-/// Temperature range accepted by the plugin's custom filter.
-pub const MIN_TEMPERATURE: f32 = -1.00;
-/// Temperature range accepted by the plugin's custom filter.
-pub const MAX_TEMPERATURE: f32 = 1.00;
-
-/// Manual adjustments for the parameterized `custom` filter.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FilterParams {
-    /// Brightness multiplier; `1.0` is neutral.
-    pub brightness: f32,
-    /// Contrast multiplier; `1.0` is neutral.
-    pub contrast: f32,
-    /// Saturation multiplier; `1.0` is neutral.
-    pub saturation: f32,
-    /// Color temperature; `-1.0` cool, `0.0` neutral, `1.0` warm.
-    pub temperature: f32,
-}
-
-impl FilterParams {
-    /// Neutral parameters: applying them changes nothing.
-    pub const NEUTRAL: Self = Self {
-        brightness: 1.0,
-        contrast: 1.0,
-        saturation: 1.0,
-        temperature: 0.0,
-    };
-
-    /// True when every parameter is finite and inside its supported range.
-    pub fn is_valid(&self) -> bool {
-        (MIN_BRIGHTNESS..=MAX_BRIGHTNESS).contains(&self.brightness)
-            && (MIN_CONTRAST..=MAX_CONTRAST).contains(&self.contrast)
-            && (MIN_SATURATION..=MAX_SATURATION).contains(&self.saturation)
-            && (MIN_TEMPERATURE..=MAX_TEMPERATURE).contains(&self.temperature)
-    }
-
-    fn args(self) -> [String; 4] {
-        [
-            self.brightness,
-            self.contrast,
-            self.saturation,
-            self.temperature,
-        ]
-        .map(|value| format!("{value:.2}"))
-    }
-}
-
-impl Default for FilterParams {
-    fn default() -> Self {
-        Self::NEUTRAL
-    }
+fn filter_args(params: FilterParams) -> [String; 4] {
+    [
+        params.brightness,
+        params.contrast,
+        params.saturation,
+        params.temperature,
+    ]
+    .map(|value| format!("{value:.2}"))
 }
 
 /// One Hyprland client window as reported by `hyprctl clients -j`.
@@ -161,39 +112,6 @@ pub struct HyprlandFilterState {
     pub preset: String,
     /// Manual parameters, present for the `custom` preset.
     pub params: Option<FilterParams>,
-}
-
-/// Global, system-wide filter state reported by the plugin.
-#[derive(Debug, Clone, PartialEq)]
-pub struct HyprlandSystemState {
-    /// True while the global filter is enabled, even if its preset is neutral.
-    pub active: bool,
-    /// True once the trial has been confirmed.
-    pub confirmed: bool,
-    /// Last/current preset name, empty when the configuration was removed.
-    pub preset: String,
-    /// Manual parameters for the `custom` preset.
-    pub params: Option<FilterParams>,
-    /// Milliseconds left in the current trial, zero when confirmed/off.
-    pub remaining_ms: u64,
-}
-
-impl HyprlandSystemState {
-    /// True when Lumen applies a non-neutral effect over Hyprland's normal output.
-    pub fn has_effect(&self) -> bool {
-        self.active
-            && !self.preset.is_empty()
-            && self.preset != "neutral"
-            && (self.preset != "custom"
-                || self
-                    .params
-                    .is_some_and(|params| params != FilterParams::NEUTRAL))
-    }
-
-    /// True while a trial is still pending.
-    pub const fn trial_pending(&self) -> bool {
-        self.active && !self.confirmed && self.remaining_ms > 0
-    }
 }
 
 /// Stateless adapter around the `hyprctl` binary and the Lumen plugin.
@@ -393,7 +311,7 @@ impl HyprlandController {
         validate_trial(trial_seconds)?;
         validate_params(params)?;
 
-        let [brightness, contrast, saturation, temperature] = params.args();
+        let [brightness, contrast, saturation, temperature] = filter_args(params);
         let trial = trial_seconds.to_string();
         let output = run_hyprctl(&[
             "lumen",
@@ -425,7 +343,7 @@ impl HyprlandController {
         validate_selector(selector)?;
         validate_params(params)?;
 
-        let [brightness, contrast, saturation, temperature] = params.args();
+        let [brightness, contrast, saturation, temperature] = filter_args(params);
         let output = run_hyprctl(&[
             "lumen",
             "params",
@@ -456,7 +374,7 @@ impl HyprlandController {
         validate_trial(trial_seconds)?;
         validate_params(params)?;
 
-        let [brightness, contrast, saturation, temperature] = params.args();
+        let [brightness, contrast, saturation, temperature] = filter_args(params);
         let trial = trial_seconds.to_string();
         let output = run_hyprctl(&[
             "lumen",
@@ -551,7 +469,7 @@ impl HyprlandController {
         let mut args = vec!["lumen", "system", "set", preset, &trial];
         let params_args;
         if preset.eq_ignore_ascii_case("custom") {
-            let [brightness, contrast, saturation, temperature] = params.args();
+            let [brightness, contrast, saturation, temperature] = filter_args(params);
             params_args = [brightness, contrast, saturation, temperature];
             args.extend(params_args.iter().map(String::as_str));
         }
@@ -575,7 +493,7 @@ impl HyprlandController {
         validate_trial(trial_seconds)?;
         validate_params(params)?;
 
-        let [brightness, contrast, saturation, temperature] = params.args();
+        let [brightness, contrast, saturation, temperature] = filter_args(params);
         let trial = trial_seconds.to_string();
         let mut args = vec![
             "lumen",

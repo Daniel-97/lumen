@@ -18,14 +18,26 @@ launcher riconosciuti. I launcher layer-shell normalmente non compaiono tra
 i client. Non si può riconoscere automaticamente qualsiasi launcher dal nome:
 la lista dei launcher con finestra è limitata a quelli noti.
 
-La portabilità del pannello non è ancora completa: il contratto usa ancora
-`FilterParams`, `HyprlandSystemState` e `HyprlandScreenShader` del modulo
-Hyprland. Per aggiungere altri desktop, i prossimi interventi sono:
+`lumen-core::filters` contiene `FilterParams`, i relativi limiti e
+`SystemFilterState`, senza dipendenze dal desktop. Controller, preset e
+anteprime usano questi tipi, non quelli dell'adapter Hyprland.
 
-1. spostare parametri e stato dei filtri in tipi condivisi indipendenti;
-2. separare l’introspezione della taratura Hyprland dalle operazioni comuni;
-3. esporre le capacità dei backend e scegliere l’adapter all’avvio, senza
-   mostrare controlli che il desktop non può supportare.
+`backend.rs` definisce il contratto del pannello e sceglie l'adapter tramite
+il rilevamento della sessione già presente in `lumen-linux::compositor`.
+Solo `backend/hyprland.rs` conosce il plugin, gli shader e gli indirizzi
+Hyprland. Gli identificatori finestra restano opachi e i desktop possono
+avere nomi, non soltanto numeri.
+
+La taratura esterna è opzionale (`display_calibration`, per default `None`):
+espone nome, eventuali valori noti e se il filtro globale la sostituisce.
+Il pannello non interpreta file shader né presume che ogni desktop li usi.
+Un desktop senza adapter implementato viene rifiutato esplicitamente,
+senza tentare di caricare il plugin Hyprland.
+
+Per aggiungere un adapter occorre implementare `FilterBackend` e registrarlo
+nella selezione. Se supporta solo una parte delle operazioni, andranno
+aggiunte capacità esplicite e disabilitati i relativi controlli UI prima
+di abilitarlo: oggi l'unico adapter selezionabile è quello Hyprland completo.
 
 GNOME e KDE richiedono adapter propri: Wayland non offre un protocollo
 universale per elencare e filtrare le finestre di tutti i compositor.
@@ -141,7 +153,7 @@ rinominati senza aggiornare `ui_bridge.rs`.
 - `MainWindow.system-enabled` è lo stato dell’interruttore; `system-active`
   indica che il preset abilitato produce un effetto non neutro.
 - `MainWindow.system-calibration: string` è il riepilogo in sola lettura dello
-  shader configurato in Hyprland, mostrato solo con il sistema selezionato.
+  della taratura esterna esposta dall'adapter, mostrato solo con il sistema selezionato.
 - `MainWindow.preset-description` è usato solo per l’avviso del sistema con
   `invert`.
 - `MainWindow.has-window-filters` indica se esistono filtri per finestra; la

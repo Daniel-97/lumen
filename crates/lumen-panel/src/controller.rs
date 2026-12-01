@@ -7,11 +7,11 @@
 
 use std::time::{Duration, Instant};
 
+use lumen_core::filters::{FilterParams, SystemFilterState};
 use lumen_core::types::CoreError;
-use lumen_linux::hyprland::{FilterParams, HyprlandScreenShader, HyprlandSystemState};
 
 use crate::app_names::AppNames;
-use crate::backend::{ActiveFilter, FilterBackend, WindowEntry};
+use crate::backend::{ActiveFilter, DisplayCalibration, FilterBackend, WindowEntry};
 use crate::i18n::{Language, Notice, Preference};
 use crate::presets::{self, PresetError, UserPreset};
 
@@ -34,7 +34,7 @@ pub enum TrialTarget {
 /// Which group of presets the grid currently shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PresetTab {
-    /// Presets compiled into the Hyprland plugin.
+    /// Presets provided by the desktop adapter.
     BuiltIn,
     /// Presets saved by the user in the panel.
     User,
@@ -90,8 +90,8 @@ pub struct PanelState {
     active_address: Option<String>,
     selected_address: Option<String>,
     system_selected: bool,
-    system: HyprlandSystemState,
-    screen_shader: Result<Option<HyprlandScreenShader>, CoreError>,
+    system: SystemFilterState,
+    calibration: Result<Option<DisplayCalibration>, CoreError>,
     presets: Vec<String>,
     user_presets: Vec<UserPreset>,
     preset_load_error: Option<String>,
@@ -120,7 +120,7 @@ pub struct PanelState {
 }
 
 impl PanelState {
-    /// Creates the state, loads the plugin and performs the first refresh.
+    /// Creates the state, prepares the backend and performs the first refresh.
     pub fn new(backend: Box<dyn FilterBackend>, initial_active: Option<String>) -> Self {
         let language_preference = Preference::load();
         let (user_presets, presets_error) = match presets::load() {
@@ -134,14 +134,14 @@ impl PanelState {
             active_address: initial_active.clone(),
             selected_address: initial_active.clone(),
             system_selected: false,
-            system: HyprlandSystemState {
+            system: SystemFilterState {
                 active: false,
                 confirmed: true,
                 preset: String::new(),
                 params: None,
                 remaining_ms: 0,
             },
-            screen_shader: Ok(None),
+            calibration: Ok(None),
             presets: Vec::new(),
             user_presets,
             preset_load_error: presets_error.as_ref().map(ToString::to_string),
@@ -180,7 +180,7 @@ impl PanelState {
         &self.windows
     }
 
-    /// Preset names from the plugin.
+    /// Preset names from the backend.
     pub fn presets(&self) -> &[String] {
         &self.presets
     }
@@ -253,7 +253,7 @@ impl PanelState {
         self.selected_preset.as_deref()
     }
 
-    /// Active filters from the plugin.
+    /// Active filters from the backend.
     pub fn filters(&self) -> &[ActiveFilter] {
         &self.filters
     }
@@ -293,9 +293,9 @@ impl PanelState {
         &self.system.preset
     }
 
-    /// The compositor's configured shader, independent of the current Lumen preset.
-    pub fn screen_shader(&self) -> Result<Option<&HyprlandScreenShader>, &CoreError> {
-        self.screen_shader.as_ref().map(Option::as_ref)
+    /// External desktop calibration, independent of the current Lumen preset.
+    pub fn calibration(&self) -> Result<Option<&DisplayCalibration>, &CoreError> {
+        self.calibration.as_ref().map(Option::as_ref)
     }
 
     /// Manual filter parameters shown in the sliders.
@@ -575,9 +575,9 @@ impl PanelState {
             .is_some_and(|params| presets::matching_preset(&self.user_presets, params).is_some())
     }
 
-    /// Display name for a plugin preset or a saved preset.
+    /// Display name for a built-in preset or a saved preset.
     ///
-    /// When the plugin reports `custom`, a saved preset with the same rounded
+    /// When the backend reports `custom`, a saved preset with the same rounded
     /// parameters is shown by its own name.
     pub fn preset_display(&self, preset: &str, params: Option<FilterParams>) -> String {
         if let Some(saved) = self.user_presets.iter().find(|saved| saved.id == preset) {
@@ -620,14 +620,14 @@ impl PanelState {
     pub fn refresh_all(&mut self) {
         self.error = None;
         if let Err(err) = self.backend.ensure_ready() {
-            self.set_error("Plugin unavailable", err);
+            self.set_error("Desktop integration unavailable", err);
         }
         self.refresh_windows();
         self.refresh_active();
         self.refresh_presets();
         self.refresh_filters();
         self.refresh_system();
-        self.refresh_screen_shader();
+        self.refresh_calibration();
         if !self.params_dirty && !self.trial_restart_pending {
             self.sync_custom_from_selection();
         }
@@ -685,7 +685,7 @@ impl PanelState {
     pub fn select_system(&mut self) {
         let _ = self.refresh_system();
         self.system_selected = true;
-        self.refresh_screen_shader();
+        self.refresh_calibration();
         self.selected_address = None;
         self.params_dirty = false;
         self.trial_restart_pending = false;
@@ -1046,7 +1046,7 @@ impl PanelState {
             .is_some_and(|pending| pending.target == TrialTarget::System)
             && self.last_system_poll.elapsed() >= Duration::from_millis(250)
         {
-            // Only the plugin expires system trials. Repaint the full UI when
+            // Only the backend expires system trials. Repaint the full UI when
             // a rollback or an external action removes the pending trial.
             refresh |= self.refresh_system();
             self.last_system_poll = Instant::now();
@@ -1066,7 +1066,7 @@ impl PanelState {
             changed |= self.refresh_active();
             changed |= self.refresh_filters();
             changed |= self.refresh_system();
-            changed |= self.refresh_screen_shader();
+            changed |= self.refresh_calibration();
             self.last_refresh = Instant::now();
             refresh |= changed;
         }
@@ -1249,13 +1249,13 @@ impl PanelState {
         changed
     }
 
-    fn refresh_screen_shader(&mut self) -> bool {
+    fn refresh_calibration(&mut self) -> bool {
         if !self.system_selected {
             return false;
         }
-        let shader = self.backend.configured_screen_shader();
-        let changed = shader != self.screen_shader;
-        self.screen_shader = shader;
+        let calibration = self.backend.display_calibration();
+        let changed = calibration != self.calibration;
+        self.calibration = calibration;
         changed
     }
 
