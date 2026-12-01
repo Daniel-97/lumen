@@ -1,0 +1,14 @@
+[Unit]
+Description=Lumen brightness and color daemon
+Documentation=https://github.com/Daniel-97/lumen
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/lumen-cli daemon
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

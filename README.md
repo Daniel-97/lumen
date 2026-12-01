@@ -1,5 +1,7 @@
 # Lumen
 
+![CI](https://github.com/Daniel-97/lumen/actions/workflows/ci.yml/badge.svg)
+
 Lumen makes your screen easier on the eyes. It dims displays, warms the
 colors at night, and can apply a visual filter to a single window or to the
 whole desktop — with a short trial before any change is kept.
@@ -61,7 +63,22 @@ its own adapter, so adding one does not change the rest.
 - Optional: `ddcutil` for external monitors, Hyprland headers to build the
   plugin.
 
-Build and run:
+CI builds, lints and tests the Rust workspace. The Hyprland plugin is built
+locally against the headers of the compositor you run, so it is not part of CI;
+see `plugins/hyprland/README.md`.
+
+## Install
+
+```bash
+scripts/install.sh            # build, install CLI + panel and the user service
+scripts/install.sh --enable   # also start the daemon at login
+scripts/install.sh --uninstall
+```
+
+Binaries go to `~/.local/bin` (override with `LUMEN_BIN_DIR`). The daemon is a
+`systemd --user` service; brightness trials rely on it.
+
+Build and try without installing:
 
 ```bash
 cargo build --release
