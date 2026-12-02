@@ -13,6 +13,16 @@ cargo run -p lumen-panel
 
 Con l'adapter Hyprland il pannello:
 
+- nella barra in basso offre un pulsante **Auto / Chiaro / Scuro**. Il tema
+  cambia subito e la scelta viene ricordata in `$XDG_CONFIG_HOME/lumen/theme`.
+  **Auto** segue il tema di sistema esposto da Slint; anteprime e filtri non
+  cambiano con il tema del pannello;
+- subito sopra l'elenco delle finestre, dopo **Tutto il sistema**, offre
+  **Tutte / Con filtro**: la seconda vista mostra solo
+  finestre con un filtro proprio, non quelle che ereditano il globale. Ricerca e
+  selettore si combinano; la vista vale anche da collassata e per le frecce della
+  tastiera. Cambiarla non modifica il bersaglio o i filtri. **Tutto il sistema**
+  resta visibile nella sidebar aperta; la vista predefinita è **Tutte**;
 - permette di chiudere/riaprire la barra laterale dal pulsante accanto a **Finestre**
   o con **Ctrl+B**. Il separatore si trascina per ridimensionarla; con il focus
   sul separatore, **←/→** regolano la larghezza e **Home/End** raggiungono i limiti.
@@ -33,6 +43,9 @@ Con l'adapter Hyprland il pannello:
 - nella sidebar mette in primo piano il titolo del documento o della pagina;
   sotto mostra app, desktop e dimensioni. Al passaggio del mouse una tooltip
   mostra il titolo completo e i dettagli, senza spostare il focus della finestra;
+- nel pannello principale omette dimensioni e la dicitura “nessun filtro”;
+  mostra lo stato solo se c'è un filtro proprio o ereditato. Le dimensioni
+  restano nei dettagli e nella tooltip della sidebar;
 - risolve gli app id (`com.mitchell.ghostty`) nel nome leggibile dell’app
   (`Ghostty`) e nella relativa icona, leggendo `.desktop` e temi icone XDG,
   Flatpak e Snap;
@@ -50,10 +63,11 @@ Con l'adapter Hyprland il pannello:
   se era attivo, il filtro resta applicato come **Personalizzato**. Salvare
   non applica né conferma alcun filtro;
 - in cima alla sidebar offre il bersaglio **Tutto il sistema**, con badge del
-  preset e interruttore on/off nella stessa riga. L’interruttore riattiva
-  l’ultimo preset di sistema; se non ce n’è uno, apre il bersaglio per
-  sceglierlo. Un preset neutro può essere abilitato, ma non mostra i badge
-  «sistema» sulle finestre;
+  preset: cliccarlo seleziona soltanto il bersaglio. Nel pannello principale,
+  **Sospendi / Riattiva** compare solo se esiste una configurazione globale e
+  ne conserva le impostazioni; la riattivazione avvia un trial di 6 secondi.
+  **Rimuovi sistema** elimina invece anche la configurazione. Un preset neutro
+  può essere abilitato, ma non mostra i badge «sistema» sulle finestre;
 - in **Tutto il sistema**, **Taratura del desktop** mostra in sola lettura
   saturazione, contrasto e temperatura configurati in `vibrancy.frag`, oppure
   il nome di un altro shader configurato. Questi valori sono separati da

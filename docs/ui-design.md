@@ -110,8 +110,7 @@ L’elenco completo e aggiornato è in `ui/theme.slint`.
 | `SliderRow` | label + slider sottile + valore |
 | `BigBar` | barra spessa con gradiente e maniglia verticale |
 | `CustomCard` | card Personalizzato con barre e sezione Avanzate |
-| `SystemRow` | riga “Tutto il sistema” con badge e interruttore |
-| `SystemSwitch` | interruttore on/off compatto del globale |
+| `SystemRow` | riga “Tutto il sistema” con badge, seleziona solo il bersaglio |
 | `MainWindow` | header, sidebar, contenuto, trial, footer |
 
 Proprietà e callback di `MainWindow` sono il contratto con Rust: non vanno
@@ -150,7 +149,9 @@ rinominati senza aggiornare `ui_bridge.rs`.
 - `MainWindow.system-selected`, `system-active` e `system-preset` descrivono
   il bersaglio globale; `select-system()`, `toggle-system()` e
   `remove-system()` sono le relative azioni.
-- `MainWindow.system-enabled` è lo stato dell’interruttore; `system-active`
+- `MainWindow.system-enabled` determina **Sospendi / Riattiva** nel pannello
+  principale, visibile solo con il sistema selezionato e una configurazione
+  salvata; il comando conserva le impostazioni e riattiva con trial. `system-active`
   indica che il preset abilitato produce un effetto non neutro.
 - `MainWindow.system-calibration: string` è il riepilogo in sola lettura dello
   della taratura esterna esposta dall'adapter, mostrato solo con il sistema selezionato.
@@ -163,6 +164,22 @@ rinominati senza aggiornare `ui_bridge.rs`.
   un compositor lento non blocca i pulsanti.
 
 ## Vincoli pratici
+
+Il tema chiaro/scuro è definito nei token di `theme.slint`, senza duplicare il
+layout. Il pulsante nella barra di stato alterna **Auto / Chiaro / Scuro**:
+`theme-index` e `theme-changed(int)` collegano Slint alla preferenza Rust
+(`appearance.rs`), salvata atomicamente come quella della lingua.
+`Palette.color-scheme` mantiene i widget standard coerenti; i token leggono
+la palette nativa risolta anche in Auto, seguendo gli aggiornamenti di sistema.
+Anteprime dei filtri e gradienti dei controlli mantengono i loro colori.
+
+Il selettore **Tutte / Con filtro**, dopo **Tutto il sistema** e subito sopra
+l'elenco delle finestre, usa
+`MainWindow.only-filtered` e `window-filter-changed(bool)`. Il controller combina
+la ricerca con la presenza di un filtro proprio, senza contare l'eredità dal
+sistema. Lo stesso predicato serve modello, indice selezionato e navigazione
+da tastiera, anche nella vista a icone. Cambiare vista non modifica bersaglio
+o effetti; il valore predefinito a ogni avvio è **Tutte**.
 
 La barra laterale è stato locale Slint: il pulsante accanto a **Finestre** o `Ctrl+B`
 la chiude/riapre, senza cambiare selezione o filtri. Da chiusa resta una colonna

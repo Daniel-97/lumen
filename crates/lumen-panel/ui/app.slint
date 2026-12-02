@@ -405,69 +405,6 @@ component ActionButton inherits Rectangle {
 }
 
 
-// Small on/off switch used by the system row.
-component SystemSwitch inherits Rectangle {
-    in property <bool> active: false;
-    callback toggled();
-
-    width: Theme.switch-width;
-    height: Theme.switch-height;
-    border-radius: Theme.radius-pill;
-    background: root.active ? Theme.accent : Theme.surface;
-    border-width: Theme.hairline;
-    border-color: root.active ? Theme.accent : Theme.border;
-
-    accessible-role: button;
-    accessible-label: @tr("System filter switch");
-    accessible-action-default => { root.toggled(); }
-
-    Rectangle {
-        x: root.active
-            ? root.width - Theme.switch-knob - Theme.space-2xs
-            : Theme.space-2xs;
-        y: (root.height - Theme.switch-knob) / 2;
-        width: Theme.switch-knob;
-        height: Theme.switch-knob;
-        border-radius: Theme.radius-pill;
-        background: Theme.text;
-        border-width: Theme.hairline;
-        border-color: Theme.bg;
-    }
-
-    fs := FocusScope {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        focus-on-click: false;
-        key-pressed(event) => {
-            if (event.text == Key.Return || event.text == Key.Space) {
-                root.toggled();
-                return accept;
-            }
-            reject
-        }
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            fs.focus();
-            root.toggled();
-        }
-    }
-
-    if fs.has-focus : Rectangle {
-        x: -Theme.focus-width;
-        y: -Theme.focus-width;
-        width: parent.width + Theme.focus-width * 2;
-        height: parent.height + Theme.focus-width * 2;
-        border-radius: Theme.radius-pill;
-        border-width: Theme.focus-width;
-        border-color: Theme.focus;
-    }
-}
-
 // System target row at the top of the sidebar.
 component SystemRow inherits Rectangle {
     in property <bool> selected: false;
@@ -475,7 +412,6 @@ component SystemRow inherits Rectangle {
     in property <bool> active: false;
     in property <string> preset;
     callback clicked();
-    callback toggled();
 
     height: Theme.row-height;
     accessible-role: button;
@@ -540,24 +476,14 @@ component SystemRow inherits Rectangle {
                 }
             }
 
-            VerticalLayout {
+            if root.active : VerticalLayout {
                 alignment: center;
 
-                HorizontalLayout {
-                    spacing: Theme.space-sm;
-                    alignment: center;
-
-                    if root.active : Pill {
-                        max-width: Theme.pill-max-width;
-                        text: root.preset;
-                        fg: Theme.success;
-                        fill: Theme.success-soft;
-                    }
-
-                    SystemSwitch {
-                        active: root.effect-enabled;
-                        toggled => { root.toggled(); }
-                    }
+                Pill {
+                    max-width: Theme.pill-max-width;
+                    text: root.preset;
+                    fg: Theme.success;
+                    fill: Theme.success-soft;
                 }
             }
         }
@@ -1247,7 +1173,7 @@ component CustomCard inherits Rectangle {
 }
 
 // One segment of the preset group switch.
-component PresetTabSegment inherits Rectangle {
+component TabSegment inherits Rectangle {
     in property <string> label;
     in property <bool> selected: false;
     in property <bool> show-dot: false;
@@ -1338,13 +1264,13 @@ component PresetTabs inherits Rectangle {
         padding: Theme.space-2xs;
         spacing: Theme.space-2xs;
 
-        PresetTabSegment {
+        TabSegment {
             label: @tr("Built-in");
             selected: root.current == 0;
             show-dot: root.builtin-applied && root.current != 0;
             clicked => { root.selected(0); }
         }
-        PresetTabSegment {
+        TabSegment {
             label: @tr("Yours") + (root.user-count > 0 ? " (\{root.user-count})" : "");
             selected: root.current == 1;
             show-dot: root.user-applied && root.current != 1;
@@ -1378,9 +1304,19 @@ export component MainWindow inherits Window {
     default-font-size: Theme.font-md;
     forward-focus: shortcut-scope;
 
-    init => { Palette.color-scheme = ColorScheme.dark; }
+    init => { root.apply-theme(); }
+
+    in property <int> theme-index: 0;
+    callback theme-changed(int);
+    changed theme-index => { root.apply-theme(); }
+    function apply-theme() {
+        Palette.color-scheme = root.theme-index == 1 ? ColorScheme.light
+            : (root.theme-index == 2 ? ColorScheme.dark : ColorScheme.unknown);
+    }
 
     in-out property <string> search;
+    in property <bool> only-filtered: false;
+    callback window-filter-changed(bool);
     in property <[WindowRow]> windows: [];
     in property <[PresetRow]> presets: [];
     in property <int> preset-tab: 0;
@@ -1855,12 +1791,33 @@ export component MainWindow inherits Window {
                             active: root.system-active;
                             preset: root.system-preset;
                             clicked => { root.select-system(); }
-                            toggled => { root.toggle-system(); }
                         }
 
                         if root.sidebar-visible : Rectangle {
                             height: Theme.hairline;
                             background: Theme.border;
+                        }
+
+                        if root.sidebar-visible : Rectangle {
+                            height: Theme.control-height + Theme.space-2xs * 2;
+                            border-radius: Theme.radius-md;
+                            background: Theme.surface;
+                            HorizontalLayout {
+                                padding: Theme.space-2xs;
+                                spacing: Theme.space-2xs;
+                                TabSegment {
+                                    width: (parent.width - Theme.space-2xs * 3) / 2;
+                                    label: @tr("All");
+                                    selected: !root.only-filtered;
+                                    clicked => { root.window-filter-changed(false); }
+                                }
+                                TabSegment {
+                                    width: (parent.width - Theme.space-2xs * 3) / 2;
+                                    label: @tr("With filter");
+                                    selected: root.only-filtered;
+                                    clicked => { root.window-filter-changed(true); }
+                                }
+                            }
                         }
 
                         Rectangle {
@@ -1887,7 +1844,9 @@ export component MainWindow inherits Window {
                                 height: Theme.text-2-lines;
                                 text: root.search != ""
                                     ? @tr("No windows match your search.")
-                                    : @tr("No windows available.");
+                                    : (root.only-filtered
+                                        ? @tr("No windows with their own filter.")
+                                        : @tr("No windows available."));
                                 color: Theme.text-faint;
                                 font-size: Theme.font-sm;
                                 wrap: word-wrap;
@@ -1993,7 +1952,7 @@ export component MainWindow inherits Window {
                                 overflow: elide;
                             }
                         }
-                        HorizontalLayout {
+                        if root.selected-detail != "" || root.has-filter : HorizontalLayout {
                             spacing: Theme.space-sm;
 
                             Text {
@@ -2003,6 +1962,17 @@ export component MainWindow inherits Window {
                                 font-size: Theme.font-sm;
                                 vertical-alignment: center;
                                 overflow: elide;
+                            }
+
+                            if root.system-selected && root.has-filter : VerticalLayout {
+                                alignment: center;
+                                ActionButton {
+                                    text: root.system-enabled ? @tr("Pause") : @tr("Resume");
+                                    accessible-label: root.system-enabled
+                                        ? @tr("Pause system filter") : @tr("Resume system filter");
+                                    compact: true;
+                                    clicked => { root.toggle-system(); }
+                                }
                             }
 
                             if root.has-filter : VerticalLayout {
@@ -2227,6 +2197,17 @@ export component MainWindow inherits Window {
                     }
                     VerticalLayout {
                         alignment: center;
+                        ActionButton {
+                            compact: true;
+                            text: root.theme-index == 1 ? @tr("Light")
+                                : (root.theme-index == 2 ? @tr("Dark") : @tr("Auto"));
+                            accessible-label: root.theme-index == 1 ? @tr("Theme: Light")
+                                : (root.theme-index == 2 ? @tr("Theme: Dark") : @tr("Theme: Auto"));
+                            clicked => { root.theme-changed(Math.mod(root.theme-index + 1, 3)); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
 
                         ComboBox {
                             model: [@tr("System language"), "Italiano", "English"];
@@ -2246,7 +2227,7 @@ export component MainWindow inherits Window {
         y: 0px;
         width: 100%;
         height: 100%;
-        background: #00000099;
+        background: Theme.modal-overlay;
 
         dismiss := TouchArea {
             clicked => { root.cancel-preset-dialog(); }
@@ -2334,7 +2315,7 @@ export component MainWindow inherits Window {
         y: 0px;
         width: 100%;
         height: 100%;
-        background: #00000099;
+        background: Theme.modal-overlay;
 
         dismiss-delete := TouchArea {
             clicked => { root.cancel-delete-preset(); }

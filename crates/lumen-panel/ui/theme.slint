@@ -5,47 +5,52 @@
 // in app.slint is read from here.
 //
 // Rules of the palette
-// - Dark-first, never pure black or pure white: the app itself lowers screen
-//   luminance, so surfaces stay in the 8-20 % lightness range.
+// - Soft dark and light surfaces; filter previews stay independent of the theme.
 // - One accent (blue) for selection, focus and the primary action.
 // - Semantic colours are separate from the accent:
 //     success = "live / applied" (active window, active filter)
 //     warning = "temporary" (trial in progress)
 //     danger  = errors and destructive actions
 
+import { Palette } from "std-widgets.slint";
+
 export global Theme {
+    // The resolved native palette also follows system changes when the scheme is unknown (Auto).
+    out property <bool> dark: Palette.background.to-hsv().value < 0.5;
+
     // Surfaces (darkest to lightest)
-    out property <color> bg: #11141b;
-    out property <color> panel: #161a22;
-    out property <color> panel-raised: #1b202a;
-    out property <color> surface: #212632;
-    out property <color> surface-hover: #2a3040;
-    out property <color> surface-selected: #26324f;
+    out property <color> bg: dark ? #11141b : #f4f6fa;
+    out property <color> panel: dark ? #161a22 : #eaf0f6;
+    out property <color> panel-raised: dark ? #1b202a : #e1e8f1;
+    out property <color> surface: dark ? #212632 : #f9fafc;
+    out property <color> surface-hover: dark ? #2a3040 : #dce4ef;
+    out property <color> surface-selected: dark ? #26324f : #d8e4fa;
 
     // Lines
-    out property <color> border: #2a3040;
-    out property <color> border-strong: #3b4459;
+    out property <color> border: dark ? #2a3040 : #c6cfdd;
+    out property <color> border-strong: dark ? #3b4459 : #8795ab;
 
     // Text (all AA or better on bg / panel / surface)
-    out property <color> text: #e6e9f0;
-    out property <color> text-muted: #a3abbd;
-    out property <color> text-faint: #8a92a6;
-    out property <color> text-on-accent: #10131a;
+    out property <color> text: dark ? #e6e9f0 : #202734;
+    out property <color> text-muted: dark ? #a3abbd : #4b586f;
+    out property <color> text-faint: dark ? #8a92a6 : #5b6578;
+    out property <color> text-on-accent: dark ? #10131a : #f7f9ff;
 
     // Accent
-    out property <color> accent: #7b9cf0;
-    out property <color> accent-strong: #a9bff8;
-    out property <color> accent-soft: #1f2a47;
-    out property <color> focus: #a9bff8;
+    out property <color> accent: dark ? #7b9cf0 : #315faf;
+    out property <color> accent-strong: dark ? #a9bff8 : #23477f;
+    out property <color> accent-soft: dark ? #1f2a47 : #d8e4fa;
+    out property <color> focus: dark ? #a9bff8 : #245ab0;
 
     // Semantic states
-    out property <color> success: #7cd29a;
-    out property <color> success-strong: #5ee08a;
-    out property <color> success-soft: #1b2e25;
-    out property <color> warning: #e3bd6a;
-    out property <color> warning-line: #e3bd6a66;
-    out property <color> danger: #f28b8b;
-    out property <color> danger-soft: #38202a;
+    out property <color> success: dark ? #7cd29a : #23623c;
+    out property <color> success-strong: dark ? #5ee08a : #146032;
+    out property <color> success-soft: dark ? #1b2e25 : #e0f0e5;
+    out property <color> warning: dark ? #e3bd6a : #735000;
+    out property <color> warning-line: dark ? #e3bd6a66 : #8c640066;
+    out property <color> danger: dark ? #f28b8b : #9b2534;
+    out property <color> danger-soft: dark ? #38202a : #f8e5e8;
+    out property <color> modal-overlay: dark ? #00000099 : #11141b55;
 
     // Spacing scale (4 / 8 / 12 / 16 / 24 grid)
     out property <length> space-2xs: 2px;
@@ -83,9 +88,6 @@ export global Theme {
     out property <length> sidebar-icon-size: 26px;
     out property <length> sidebar-icon-slot: 28px;
     out property <length> control-height-sm: 28px;
-    out property <length> switch-width: 34px;
-    out property <length> switch-height: 20px;
-    out property <length> switch-knob: 16px;
     out property <length> header-height: 56px;
     out property <length> statusbar-height: 32px;
     out property <length> actionbar-height: 56px;

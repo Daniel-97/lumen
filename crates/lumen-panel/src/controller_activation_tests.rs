@@ -85,6 +85,38 @@ impl FilterBackend for TestBackend {
 }
 
 #[test]
+fn sidebar_view_combines_search_and_own_filters_without_changing_target() {
+    let mut state = PanelState::new(Box::new(TestBackend::default()), Some("second".to_owned()));
+    assert!(!state.only_filtered());
+    state.system.active = true;
+    state.system.preset = "night".to_owned();
+    let filters = state.filters.clone();
+    state.set_only_filtered(true);
+    assert_eq!(state.selected_address(), Some("second"));
+    assert_eq!(state.filters, filters);
+    assert!(state.matches_window_view(&window("first")));
+    assert!(!state.matches_window_view(&window("second")));
+
+    state.set_search("SECOND".to_owned());
+    assert!(!state.matches_window_view(&window("first")));
+    assert!(!state.matches_window_view(&window("second")));
+    state.set_only_filtered(false);
+    assert!(state.matches_window_view(&window("second")));
+    assert_eq!(state.selected_address(), Some("second"));
+
+    state.set_search(String::new());
+    state.set_only_filtered(true);
+    state.select_relative(1);
+    assert_eq!(state.selected_address(), Some("first"));
+    state.select_relative(1);
+    assert_eq!(state.selected_address(), Some("first"));
+    state.filters.clear();
+    assert!(!state.matches_window_view(&window("first")));
+    state.select_relative(-1);
+    assert_eq!(state.selected_address(), Some("first"));
+}
+
+#[test]
 fn activation_is_backend_injected_and_preserves_a_pending_trial() {
     let mut state = PanelState::new(Box::new(TestBackend::default()), Some("second".to_owned()));
     assert_eq!(state.selected_address(), Some("second"));

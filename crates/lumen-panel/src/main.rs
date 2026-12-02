@@ -1,6 +1,7 @@
 //! Portable Slint panel for per-window Lumen filters.
 
 mod app_names;
+mod appearance;
 mod backend;
 mod controller;
 mod i18n;

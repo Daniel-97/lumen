@@ -11,6 +11,7 @@ use lumen_core::filters::{FilterParams, SystemFilterState};
 use lumen_core::types::CoreError;
 
 use crate::app_names::AppNames;
+use crate::appearance::ThemePreference;
 use crate::backend::{ActiveFilter, DisplayCalibration, FilterBackend, WindowEntry};
 use crate::i18n::{Language, Notice, Preference};
 use crate::presets::{self, PresetError, UserPreset};
@@ -106,9 +107,11 @@ pub struct PanelState {
     initial_active: Option<String>,
     pending: Option<PendingTrial>,
     search: String,
+    only_filtered: bool,
     status: Notice,
     error: Option<Notice>,
     language_preference: Preference,
+    theme_preference: ThemePreference,
     language: Language,
     custom_params: FilterParams,
     params_dirty: bool,
@@ -156,9 +159,11 @@ impl PanelState {
             initial_active,
             pending: None,
             search: String::new(),
+            only_filtered: false,
             status: Notice::new("Ready."),
             error: None,
             language_preference,
+            theme_preference: ThemePreference::load(),
             language: language_preference.language(),
             custom_params: FilterParams::NEUTRAL,
             params_dirty: false,
@@ -261,6 +266,15 @@ impl PanelState {
     /// Current search query.
     pub fn search(&self) -> &str {
         &self.search
+    }
+
+    pub fn only_filtered(&self) -> bool {
+        self.only_filtered
+    }
+
+    /// Changes the sidebar view without changing the current target or filters.
+    pub fn set_only_filtered(&mut self, only_filtered: bool) {
+        self.only_filtered = only_filtered;
     }
 
     /// Currently focused window, when known.
@@ -386,6 +400,17 @@ impl PanelState {
 
     pub const fn language_preference(&self) -> Preference {
         self.language_preference
+    }
+
+    pub const fn theme_preference(&self) -> ThemePreference {
+        self.theme_preference
+    }
+
+    pub fn set_theme(&mut self, preference: ThemePreference) {
+        self.theme_preference = preference;
+        if let Err(err) = preference.save() {
+            self.set_error("Could not save theme preference", err);
+        }
     }
 
     pub fn set_language(&mut self, preference: Preference) {
@@ -698,7 +723,7 @@ impl PanelState {
         let visible: Vec<WindowEntry> = self
             .windows
             .iter()
-            .filter(|window| self.matches_search(window))
+            .filter(|window| self.matches_window_view(window))
             .cloned()
             .collect();
         if visible.is_empty() {
@@ -1074,8 +1099,10 @@ impl PanelState {
         refresh || self.error != previous_error
     }
 
-    fn matches_search(&self, window: &WindowEntry) -> bool {
-        self.search.is_empty() || window.matches(&self.search)
+    /// Shared by the sidebar model, selection reveal and keyboard navigation.
+    pub fn matches_window_view(&self, window: &WindowEntry) -> bool {
+        (self.search.is_empty() || window.matches(&self.search))
+            && (!self.only_filtered || self.filter_for(&window.address).is_some())
     }
 
     fn set_error(&mut self, context: &str, err: impl std::fmt::Display) {

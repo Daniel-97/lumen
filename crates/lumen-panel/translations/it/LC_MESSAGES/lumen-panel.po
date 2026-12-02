@@ -4,8 +4,17 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "System filter switch"
-msgstr "Interruttore effetto di sistema"
+msgid "Pause"
+msgstr "Sospendi"
+
+msgid "Resume"
+msgstr "Riattiva"
+
+msgid "Pause system filter"
+msgstr "Sospendi il filtro di sistema"
+
+msgid "Resume system filter"
+msgstr "Riattiva il filtro di sistema"
 
 msgid "Whole system"
 msgstr "Tutto il sistema"
@@ -81,6 +90,36 @@ msgstr "Riprova"
 
 msgid "Windows"
 msgstr "Finestre"
+
+msgid "Light"
+msgstr "Chiaro"
+
+msgid "Dark"
+msgstr "Scuro"
+
+msgid "Auto"
+msgstr "Auto"
+
+msgid "Theme: Light"
+msgstr "Tema: Chiaro"
+
+msgid "Theme: Dark"
+msgstr "Tema: Scuro"
+
+msgid "Theme: Auto"
+msgstr "Tema: Auto"
+
+msgid "Could not save theme preference"
+msgstr "Impossibile salvare la preferenza del tema"
+
+msgid "All"
+msgstr "Tutte"
+
+msgid "With filter"
+msgstr "Con filtro"
+
+msgid "No windows with their own filter."
+msgstr "Nessuna finestra con un filtro proprio."
 
 msgid "Start typing to search"
 msgstr "Inizia a digitare per cercare"
@@ -294,9 +333,6 @@ msgstr "Filtro proprio: {0} · Dopo il reset: nessun filtro Lumen"
 
 msgid "Inherits from system: {0}"
 msgstr "Eredita dal sistema: {0}"
-
-msgid "No Lumen filter"
-msgstr "Nessun filtro Lumen"
 
 msgid "Strong system-wide effect. You can cancel it during the trial."
 msgstr "Effetto molto forte su tutto il sistema: puoi annullarlo durante la prova."

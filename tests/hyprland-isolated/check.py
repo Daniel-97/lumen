@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 import signal
 import subprocess
@@ -30,7 +31,9 @@ for name in ("HYPRLAND_INSTANCE_SIGNATURE", "DISPLAY", "WAYLAND_DISPLAY", "WAYLA
     env.pop(name, None)
 env.update(XDG_RUNTIME_DIR=str(runtime), HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), LANGUAGE="it")
 pref = home / ".config/lumen/language"
+theme_pref = home / ".config/lumen/theme"
 pref.unlink(missing_ok=True)
+theme_pref.unlink(missing_ok=True)
 (home / ".config/lumen/presets.json").unlink(missing_ok=True)
 processes = []
 
@@ -152,6 +155,13 @@ try:
     def panel_window():
         return next((client for client in json.loads(ctl("clients", "-j"))
                      if client.get("class") == "lumen-panel"), None)
+
+    def fit_panel(width=1010, height=670):
+        # Tiling may ignore Slint's minimum size on this small nested output.
+        if not panel_window()["floating"]:
+            ctl("dispatch", 'hl.dsp.window.float({ action = "set", window = hl.get_window("class:lumen-panel") })', expected="ok")
+        ctl("dispatch", f'hl.dsp.window.resize({{ x = {width}, y = {height}, window = hl.get_window("class:lumen-panel") }})', expected="ok")
+        wait_until(lambda: abs(panel_window()["size"][0] - width) <= 2, panel)
 
     window = wait_until(panel_window, panel)
     address = window["address"]
@@ -343,10 +353,14 @@ void main() { fragColor = texture(tex, v_texcoord); }
     print("Both neutral presets preserve the visible native screen shader.", flush=True)
 
     system("clear")
+    # Keep the sidebar list usable before testing its rows on the small nested output.
+    ctl("eval", 'hl.monitor({ output = "WAYLAND-1", scale = "1" })')
     ctl("dispatch", 'hl.dsp.focus({ window = hl.get_window("class:lumen-float") })', expected="ok")
     panel = start("panel-system-toggle", [repo / "target/debug/lumen-panel"],
                   {"LUMEN_HYPRLAND_PLUGIN": str(plugin), "WINIT_UNIX_BACKEND": "wayland"})
     wait_until(panel_window, panel)
+    ctl("dispatch", 'hl.dsp.window.float({ action = "set", window = hl.get_window("class:lumen-panel") })', expected="ok")
+    ctl("dispatch", 'hl.dsp.window.resize({ x = 1010, y = 670, window = hl.get_window("class:lumen-panel") })', expected="ok")
     wait_until(lambda: "label: Float — lumen-float\n" in accessibility(), panel)
 
     def reopen_panel():
@@ -374,10 +388,14 @@ void main() { fragColor = texture(tex, v_texcoord); }
     print("Activation selects the previous window on startup and reopen, preserves selection with panel focused, and leaves trials running.", flush=True)
     if os.environ.get("LUMEN_ACTIVATION_ONLY"):
         sys.exit(0)
-    switch = "Interruttore effetto di sistema"
-    wait_until(lambda: "Nessun filtro Lumen" in accessibility() or "Filtro proprio:" in accessibility(), panel)
+    wait_until(lambda: "label: Tile — lumen-tile\n" in accessibility(), panel)
     ctl("lumen", "clear", expected="lumen: cleared")
-    wait_until(lambda: "Nessun filtro Lumen" in accessibility(), panel)
+    tree = wait_until(lambda: text if "Filtro proprio:" not in (text := accessibility())
+                      and "Eredita dal sistema:" not in text
+                      and "button: lumen-tile ·" in text else None, panel)
+    assert "Nessun filtro Lumen" not in tree
+    assert not re.search(r"^label: \d+x\d+\+-?\d+\+-?\d+$", tree, re.MULTILINE)
+    assert "Desktop 1 ·" in tree
     system("set", "night", "0")
     wait_until(lambda: "Eredita dal sistema: Notte" in accessibility(), panel)
     for selected in (float_window, tile):
@@ -385,10 +403,13 @@ void main() { fragColor = texture(tex, v_texcoord); }
     wait_until(lambda: "Filtro proprio: Inverti colori · Dopo il reset: Notte (sistema)" in accessibility(), panel)
     system("clear")
     print("Selected window distinguishes none, inherited and own filters.", flush=True)
-    wait_until(lambda: "Selected system" in accessibility(switch), panel)
-    wait_until(lambda: "Seleziona un preset per il sistema" in accessibility(), panel)
+    wait_until(lambda: "Selected system" in accessibility("select"), panel)
+    tree = wait_until(lambda: text if "label: Taratura del desktop\n" in (text := accessibility()) else None, panel)
+    assert "Interruttore effetto di sistema" not in tree
+    assert "button: Sospendi il filtro di sistema" not in tree
+    assert "button: Riattiva il filtro di sistema" not in tree
     assert status() == (0, 1, "", "", 0)
-    print("Switch without a saved system preset opens the target without applying a window preset.", flush=True)
+    print("System sidebar row only selects the target; pause/resume is hidden without a saved configuration.", flush=True)
 
     ctl("lumen", "clear", float_window["address"], expected="lumen: cleared")
     system("set", "custom", "0", "1", "1", "1", "0")
@@ -397,15 +418,18 @@ void main() { fragColor = texture(tex, v_texcoord); }
     system("set", "night", "0")
     wait_until(lambda: "label: sistema\n" in accessibility(), panel)
     assert "sostituisce questa taratura" in accessibility()
-    system("off")
+    wait_until(lambda: "Selected system" in accessibility("Sospendi il filtro di sistema"), panel)
+    wait_until(lambda: status() == (0, 1, "night", "", 0), child)
     wait_until(lambda: "label: sistema\n" not in accessibility(), panel)
-    wait_until(lambda: "Selected system" in accessibility(switch), panel)
+    wait_until(lambda: "Selected system" in accessibility("Riattiva il filtro di sistema"), panel)
     trial = wait_until(lambda: current if (current := status())[:3] == (1, 0, "night") else None, child)
     assert 5000 <= trial[4] <= 6000, trial
-    wait_until(lambda: "Selected system" in accessibility(switch), panel)
+    wait_until(lambda: "Selected system" in accessibility("Sospendi il filtro di sistema"), panel)
     wait_until(lambda: status()[:3] == (0, 1, "night"), child)
     wait_until(lambda: "Selected system" in accessibility("Rimuovi tutti i filtri"), panel)
     wait_until(lambda: status() == (0, 1, "", "", 0), child)
+    wait_until(lambda: "button: Sospendi il filtro di sistema" not in (tree := accessibility())
+               and "button: Riattiva il filtro di sistema" not in tree, panel)
     print("Neutral settings hide inherited badges; a saved preset restarts a six-second trial and Reset removes it even when off.", flush=True)
     ctl("plugin", "unload", str(plugin), expected="ok")
     wait_until(lambda: "button: Riprova" in accessibility(), panel)
@@ -415,11 +439,11 @@ void main() { fragColor = texture(tex, v_texcoord); }
     print("Idle disconnect shows retry; retry reloads plugin without reopening the panel.", flush=True)
 
     ctl("eval", 'hl.monitor({ output = "WAYLAND-1", scale = "1" })')
-    ctl("dispatch", 'hl.dsp.window.float({ action = "set", window = hl.get_window("class:lumen-panel") })', expected="ok")
     ctl("dispatch", 'hl.dsp.window.resize({ x = 1010, y = 670, window = hl.get_window("class:lumen-panel") })', expected="ok")
     ctl("dispatch", 'hl.dsp.focus({ window = hl.get_window("class:lumen-panel") })', expected="ok")
     assert json.loads(ctl("activewindow", "-j"))["class"] == "lumen-panel"
-    virtual_keyboard = start("virtual-keyboard", [tools / "usr/bin/wtype", "-M", "shift", "-m", "shift", "-s", "90000"], {})
+    # Keep keyboard focus alive for the entire suite, including the final language checks.
+    virtual_keyboard = start("virtual-keyboard", [tools / "usr/bin/wtype", "-M", "shift", "-m", "shift", "-s", "300000"], {})
     time.sleep(0.3)
     assert virtual_keyboard.poll() is None
 
@@ -438,6 +462,33 @@ void main() { fragColor = texture(tex, v_texcoord); }
         return next((float(line[len(prefix):]) for line in accessibility().splitlines()
                      if line.startswith(prefix)), None)
 
+    # Check repeated panel colors in memory, independent of native decorations and scale.
+    def theme_color_count(color):
+        image = subprocess.check_output(["grim", "-t", "ppm", "-"], timeout=3,
+                                        env={**env, "WAYLAND_DISPLAY": parent_socket})
+        return image.split(b"\n", 3)[3].count(bytes(color))
+
+    configure_shader("")
+    before_theme_filters, before_theme_system = ctl("lumen", "list"), status()
+    for action, label, code, color in (
+        ("Tema: Auto", "Tema: Chiaro", "light", (234, 240, 246)),
+        ("Tema: Chiaro", "Tema: Scuro", "dark", (22, 26, 34)),
+        ("Tema: Scuro", "Tema: Auto", "auto", None),
+        ("Tema: Auto", "Tema: Chiaro", "light", (234, 240, 246)),
+    ):
+        wait_until(lambda: "Selected system" in accessibility(action), panel)
+        wait_until(lambda: theme_pref.is_file() and theme_pref.read_text().strip() == code
+                   and f"button: {label}" in accessibility(), panel)
+        if color is not None:
+            try:
+                wait_until(lambda: theme_color_count(color) > 500, panel)
+            except AssertionError as error:
+                raise AssertionError(f"{code} theme: expected repeated {color}, got "
+                                     f"{theme_color_count(color)} pixels") from error
+    assert ctl("lumen", "list") == before_theme_filters and status() == before_theme_system
+    configure_shader("shader samples/red.frag")
+    print("Theme cycles Auto/Light/Dark, changes rendered colors, and persists without changing filters.", flush=True)
+
     def focus_sidebar_divider():
         wait_until(lambda: "Selected system" in accessibility("Comprimi barra laterale"), panel)
         wait_until(lambda: "button: Espandi barra laterale" in accessibility(), panel)
@@ -450,10 +501,10 @@ void main() { fragColor = texture(tex, v_texcoord); }
         raise AssertionError("Sidebar divider not reached with Tab")
 
     wait_until(lambda: sidebar_width() is not None, panel)
-    original_width = sidebar_width()
     focus_sidebar_divider()
+    original_width = sidebar_width()
     key("Left")
-    wait_until(lambda: abs(sidebar_width() - (original_width - 16)) < 2, panel)
+    wait_until(lambda: abs(sidebar_width() - max(224, original_width - 16)) < 2, panel)
     key("Right")
     wait_until(lambda: abs(sidebar_width() - original_width) < 2, panel)
     key("Home")
@@ -502,6 +553,19 @@ void main() { fragColor = texture(tex, v_texcoord); }
     assert "label: 100%" in tree and "value: Calore 0" in tree, tree
     assert status()[:3] == (1, 1, "night")
     assert "lumen-tile" not in ctl("lumen", "list")
+    before_filters = ctl("lumen", "list")
+    wait_until(lambda: "Selected system" in accessibility("Con filtro"), panel)
+    tree = wait_until(lambda: text if "button: lumen-tile ·" not in (text := accessibility()) else None, panel)
+    assert "button: lumen-float ·" in tree and "button: Tutto il sistema" in tree
+    assert "label: Tile — lumen-tile\n" in tree
+    wait_until(lambda: "Selected system" in accessibility("Comprimi barra laterale"), panel)
+    tree = wait_until(lambda: text if "button: Espandi barra laterale" in (text := accessibility()) else None, panel)
+    assert "button: lumen-float ·" in tree and "button: lumen-tile ·" not in tree
+    wait_until(lambda: "Selected system" in accessibility("Espandi barra laterale"), panel)
+    wait_until(lambda: "Selected system" in accessibility("Tutte"), panel)
+    wait_until(lambda: "button: lumen-tile ·" in accessibility(), panel)
+    assert ctl("lumen", "list") == before_filters and status()[:3] == (1, 1, "night")
+    print("All/With filter excludes inherited effects, preserves the target, and also filters collapsed icons.", flush=True)
     wait_until(lambda: "Selected system" in accessibility("~lumen-float"), panel)
     wait_until(lambda: "label: 65%" in accessibility(), panel)
     print("Switching targets reloads their own slider values without applying a filter.", flush=True)
@@ -517,7 +581,9 @@ void main() { fragColor = texture(tex, v_texcoord); }
         expected="lumen: filter applied")
     wait_until(lambda: "Filtro proprio: Personalizzato" in accessibility(), panel)
     wait_until(lambda: "Selected system" in accessibility(custom_reset), panel)
-    tree = wait_until(lambda: value if "Nessun filtro Lumen" in (value := accessibility()) else None, panel)
+    tree = wait_until(lambda: value if "Filtro proprio:" not in (value := accessibility())
+                      and "label: 100%" in value else None, panel)
+    assert "Nessun filtro Lumen" not in tree
     assert "label: 100%" in tree and "label: sistema\n" not in tree
     ctl("lumen", "list", expected="lumen: no active filters")
 
@@ -548,7 +614,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     print("Keyboard Tab focus and Return cancel/keep the correct trial.", flush=True)
 
     def focus_language():
-        for _ in range(35):
+        for _ in range(50):
             key("Tab")
             tree = accessibility()
             if "focus: Lingua" in tree or "focus: Language" in tree:
@@ -581,7 +647,9 @@ void main() { fragColor = texture(tex, v_texcoord); }
     panel.wait(5)
     panel = start("panel-english", [repo / "target/debug/lumen-panel"], {"LUMEN_HYPRLAND_PLUGIN": str(plugin), "WINIT_UNIX_BACKEND": "wayland"})
     wait_until(panel_window, panel)
+    fit_panel()
     wait_until(lambda: "Lumen — window filters" in accessibility(), panel)
+    assert "button: Theme: Light" in accessibility()
     ctl("dispatch", 'hl.dsp.focus({ window = hl.get_window("class:lumen-panel") })', expected="ok")
     focus_language()
     key("Up")
@@ -601,6 +669,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     panel = start("panel-presets-start", [repo / "target/debug/lumen-panel"],
                   {"LUMEN_HYPRLAND_PLUGIN": str(plugin), "WINIT_UNIX_BACKEND": "wayland"})
     wait_until(panel_window, panel)
+    fit_panel()
     ctl("lumen", "set", float_window["address"], "custom", "0", "0.80", "1.20", "0.70", "0.10",
         expected="lumen: filter applied")
     wait_until(lambda: "Filtro proprio: Personalizzato" in accessibility(), panel)
@@ -671,6 +740,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     panel = start("panel-presets", [repo / "target/debug/lumen-panel"],
                   {"LUMEN_HYPRLAND_PLUGIN": str(plugin), "WINIT_UNIX_BACKEND": "wayland"})
     wait_until(panel_window, panel)
+    fit_panel()
     wait_until(lambda: "Selected system" in accessibility("~lumen-float"), panel)
     wait_until(lambda: "button: Notte" in accessibility(), panel)
     assert "button: Morbido" not in accessibility()
@@ -689,9 +759,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     assert "Nessuna finestra corrisponde alla ricerca." not in accessibility()
     print("Duplicate names keep the dialog open with an error; typing never reaches the search field.", flush=True)
 
-    ctl("dispatch", 'hl.dsp.window.float({ action = "set", window = hl.get_window("class:lumen-panel") })', expected="ok")
-    ctl("dispatch", 'hl.dsp.window.resize({ x = 860, y = 625, window = hl.get_window("class:lumen-panel") })', expected="ok")
-    wait_until(lambda: panel_window()["size"][0] == 860, panel)
+    fit_panel(860, 625)
     open_dialog()
     tree = wait_until(lambda: text if "Nome del preset" in (text := accessibility()) else None, panel)
     assert "button: Salva" in tree and "button: Annulla" in tree, tree
@@ -732,6 +800,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     panel = start("panel-presets-en", [repo / "target/debug/lumen-panel"],
                   {"LUMEN_HYPRLAND_PLUGIN": str(plugin), "WINIT_UNIX_BACKEND": "wayland"})
     wait_until(panel_window, panel)
+    fit_panel(860, 625)
     wait_until(lambda: "Selected system" in accessibility("~lumen-float"), panel)
     open_dialog()
     tree = wait_until(lambda: text if "Preset name" in (text := accessibility()) else None, panel)

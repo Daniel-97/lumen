@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use slint::{Color, ComponentHandle, Image, ModelRc, VecModel};
 
+use crate::appearance::ThemePreference;
 use crate::backend::WindowEntry;
 use crate::controller::{PanelState, PresetTab, TrialTarget, preset_label};
 use crate::i18n::{Language, Preference};
@@ -178,6 +179,24 @@ pub fn bind(
             }
         }
     });
+    ui.on_theme_changed({
+        let weak = weak.clone();
+        let actions = actions.clone();
+        move |index| {
+            queue_action(&weak, &actions, move |state| {
+                state.set_theme(ThemePreference::from_index(index))
+            });
+        }
+    });
+    ui.on_window_filter_changed({
+        let weak = weak.clone();
+        let actions = actions.clone();
+        move |only_filtered| {
+            queue_action(&weak, &actions, move |state| {
+                state.set_only_filtered(only_filtered)
+            });
+        }
+    });
     ui.on_custom_changed({
         let weak = weak.clone();
         let actions = actions.clone();
@@ -264,11 +283,13 @@ fn unit_action(
 fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     let language = state.language();
     ui.set_language_index(state.language_preference().index());
+    ui.set_theme_index(state.theme_preference().index());
+    ui.set_only_filtered(state.only_filtered());
     ui.set_windows(ModelRc::new(VecModel::from(window_rows(state, icons))));
     let index = state
         .windows()
         .iter()
-        .filter(|window| state.search().is_empty() || window.matches(state.search()))
+        .filter(|window| state.matches_window_view(window))
         .position(|window| {
             !state.system_selected() && state.selected_address() == Some(window.address.as_str())
         });
@@ -343,7 +364,7 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     } else {
         (
             selected.map_or_else(String::new, |window| window.label()),
-            selected.map_or_else(String::new, |window| window.geometry.clone()),
+            String::new(),
             selected
                 .and_then(|window| window.icon_path.as_deref())
                 .map_or_else(Image::default, |path| icons.icon_for(path)),
@@ -369,7 +390,7 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     } else if state.system_active() {
         language.format("Inherits from system: {0}", &[&system_label])
     } else {
-        language.tr("No Lumen filter").to_owned()
+        String::new()
     };
     ui.set_window_effect(window_effect.into());
     let has_filter = if system_selected {
@@ -475,11 +496,10 @@ fn sync_trial(ui: &MainWindow, state: &PanelState) {
 
 fn window_rows(state: &PanelState, icons: &mut IconCache) -> Vec<WindowRow> {
     let language = state.language();
-    let needle = state.search().to_ascii_lowercase();
     state
         .windows()
         .iter()
-        .filter(|window| needle.is_empty() || window.matches(&needle))
+        .filter(|window| state.matches_window_view(window))
         .map(|window| {
             let badge = state
                 .filter_for(&window.address)

@@ -48,5 +48,9 @@ The script writes logs and the isolated `HOME` under a temporary directory
   switch, keyboard focus and retry after a plugin disconnect;
 - sidebar collapse/expand, compact window selection without applying filters,
   width restoration, keyboard resizing and search reopening;
+- All/With filter views, excluding inherited effects and retaining the target
+  and filtered icons when the sidebar is collapsed;
+- Auto/Light/Dark theme switching with in-memory pixel checks and preference
+  persistence across a panel restart;
 - pixel checks for the global filter, including a fullscreen window;
 - direct-scanout blocker bookkeeping and plugin unload/reload.
