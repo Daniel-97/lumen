@@ -82,8 +82,8 @@ msgstr "Riprova"
 msgid "Windows"
 msgstr "Finestre"
 
-msgid "Search class or title"
-msgstr "Cerca classe o titolo"
+msgid "Start typing to search"
+msgstr "Inizia a digitare per cercare"
 
 msgid "No windows match your search."
 msgstr "Nessuna finestra corrisponde alla ricerca."
