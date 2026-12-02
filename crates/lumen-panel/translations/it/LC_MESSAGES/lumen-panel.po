@@ -91,6 +91,60 @@ msgstr "Riprova"
 msgid "Windows"
 msgstr "Finestre"
 
+msgid "Own filter"
+msgstr "Filtro proprio"
+
+msgid "Inherits from system"
+msgstr "Eredita dal sistema"
+
+msgid "About custom adjustments"
+msgstr "Informazioni sulle regolazioni personalizzate"
+
+msgid "Reset custom"
+msgstr "Ripristina"
+
+msgid "Changes apply live during the 6s trial."
+msgstr "Le modifiche sono visibili durante la prova di 6s."
+
+msgid "Move a slider to start a Custom filter (6s trial)."
+msgstr "Muovi uno slider per passare a Personalizzato (prova di 6s)."
+
+msgid "Only windows with their own filter"
+msgstr "Solo finestre con un filtro proprio"
+
+msgid "All windows"
+msgstr "Tutte le finestre"
+
+msgid "Search"
+msgstr "Ricerca"
+
+msgid "Clear search"
+msgstr "Cancella ricerca"
+
+msgid "Show desktop calibration"
+msgstr "Mostra taratura del desktop"
+
+msgid "Hide desktop calibration"
+msgstr "Nascondi taratura del desktop"
+
+msgid "Help"
+msgstr "Aiuto"
+
+msgid "Using Lumen"
+msgstr "Usare Lumen"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Choose a window or Whole system, then a preset. Moving a slider switches to Custom instead of adding to the preset."
+msgstr "Scegli una finestra o Tutto il sistema, poi un preset. Muovendo uno slider passi a Personalizzato, senza sommare le regolazioni al preset."
+
+msgid "Changes use a 6s trial. Keep confirms; Cancel restores the previous state. Custom edits restart the trial 1.5s after the last change."
+msgstr "Le modifiche avviano una prova di 6s. Tieni conferma; Annulla ripristina lo stato precedente. Le regolazioni personalizzate riavviano la prova 1,5s dopo l'ultima modifica."
+
+msgid "Ctrl+F: search · Esc: clear search\nCtrl+B: collapse sidebar · Ctrl+R: refresh\n↑/↓: choose window · ←/→: adjust a slider or divider\nCtrl+Enter: apply · F1: help"
+msgstr "Ctrl+F: ricerca · Esc: cancella la ricerca\nCtrl+B: comprimi la barra laterale · Ctrl+R: aggiorna\n↑/↓: scegli finestra · ←/→: regola slider o separatore\nCtrl+Invio: applica · F1: aiuto"
+
 msgid "Light"
 msgstr "Chiaro"
 

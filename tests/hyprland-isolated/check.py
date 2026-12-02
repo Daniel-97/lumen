@@ -239,6 +239,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
         return tree
 
     wait_until(lambda: "Selected system" in accessibility("select"), replacement_panel)
+    wait_until(lambda: "Selected system" in accessibility("Mostra taratura del desktop"), replacement_panel)
     wait_until(lambda: "Saturazione 1,40 · Contrasto 1,04 · Temperatura neutra" in accessibility(), replacement_panel)
     shader.write_text(original.replace("1.40", "1.25").replace("0.00", "-0.15"))
     wait_until(lambda: "Saturazione 1,25 · Contrasto 1,04 · Temperatura -0,15" in accessibility(), replacement_panel)
@@ -424,6 +425,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     wait_until(lambda: "Selected system" in accessibility("Riattiva il filtro di sistema"), panel)
     trial = wait_until(lambda: current if (current := status())[:3] == (1, 0, "night") else None, child)
     assert 5000 <= trial[4] <= 6000, trial
+    assert "label: su Tutto il sistema" in accessibility()
     wait_until(lambda: "Selected system" in accessibility("Sospendi il filtro di sistema"), panel)
     wait_until(lambda: status()[:3] == (0, 1, "night"), child)
     wait_until(lambda: "Selected system" in accessibility("Rimuovi tutti i filtri"), panel)
@@ -443,7 +445,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     ctl("dispatch", 'hl.dsp.focus({ window = hl.get_window("class:lumen-panel") })', expected="ok")
     assert json.loads(ctl("activewindow", "-j"))["class"] == "lumen-panel"
     # Keep keyboard focus alive for the entire suite, including the final language checks.
-    virtual_keyboard = start("virtual-keyboard", [tools / "usr/bin/wtype", "-M", "shift", "-m", "shift", "-s", "300000"], {})
+    virtual_keyboard = start("virtual-keyboard", [tools / "usr/bin/wtype", "-M", "shift", "-m", "shift", "-s", "600000"], {})
     time.sleep(0.3)
     assert virtual_keyboard.poll() is None
 
@@ -461,6 +463,18 @@ void main() { fragColor = texture(tex, v_texcoord); }
         prefix = "value: Larghezza barra laterale "
         return next((float(line[len(prefix):]) for line in accessibility().splitlines()
                      if line.startswith(prefix)), None)
+
+    before_help_filters, before_help_system = ctl("lumen", "list"), status()
+    wait_until(lambda: "Selected system" in accessibility("Aiuto"), panel)
+    wait_until(lambda: "Usare Lumen" in accessibility(), panel)
+    for _ in range(3):
+        key("Tab")
+        assert "focus: Chiudi" in accessibility()
+    assert "luminosità 100%" in accessibility() or "luce 100%" in accessibility()
+    key("Escape")
+    wait_until(lambda: "Usare Lumen" not in accessibility() and "focus: Aiuto" in accessibility(), panel)
+    assert ctl("lumen", "list") == before_help_filters and status() == before_help_system
+    print("Help is keyboard-contained, closes with Escape, restores focus, and leaves filters unchanged.", flush=True)
 
     # Check repeated panel colors in memory, independent of native decorations and scale.
     def theme_color_count(color):
@@ -516,9 +530,13 @@ void main() { fragColor = texture(tex, v_texcoord); }
     assert sidebar_width() is None
     collapsed_tree = accessibility()
     assert "label: Finestre\n" not in collapsed_tree
-    assert "button: Tutto il sistema\n" not in collapsed_tree
+    assert "button: Tutto il sistema\n" in collapsed_tree
     before_filters = ctl("lumen", "list")
     before_system = status()
+    wait_until(lambda: "Selected system" in accessibility("select"), panel)
+    tree = wait_until(lambda: text if "label: Taratura del desktop\n" in (text := accessibility()) else None, panel)
+    assert "button: Espandi barra laterale" in tree
+    assert ctl("lumen", "list") == before_filters and status() == before_system
     for app, title in (("lumen-float", "Float"), ("lumen-tile", "Tile")):
         assert f"button: {app} ·" in collapsed_tree
         wait_until(lambda: "Selected system" in accessibility(f"~{app}"), panel)
@@ -561,6 +579,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     wait_until(lambda: "Selected system" in accessibility("Comprimi barra laterale"), panel)
     tree = wait_until(lambda: text if "button: Espandi barra laterale" in (text := accessibility()) else None, panel)
     assert "button: lumen-float ·" in tree and "button: lumen-tile ·" not in tree
+    assert "Solo finestre con un filtro proprio" in tree
     wait_until(lambda: "Selected system" in accessibility("Espandi barra laterale"), panel)
     wait_until(lambda: "Selected system" in accessibility("Tutte"), panel)
     wait_until(lambda: "button: lumen-tile ·" in accessibility(), panel)
@@ -589,6 +608,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
 
     ctl("lumen", "set", float_window["address"], "night", "0", expected="lumen: filter applied")
     wait_until(lambda: "Filtro proprio: Notte" in accessibility(), panel)
+    assert "passare a Personalizzato" in accessibility()
     wait_until(lambda: "Selected system" in accessibility(custom_reset), panel)
     assert "night" in ctl("lumen", "list")
     system("set", "night", "0")
@@ -807,6 +827,39 @@ void main() { fragColor = texture(tex, v_texcoord); }
     assert "Preset name" in tree and "button: Save" in tree, tree
     key("Escape")
     print("Preset dialog works in a narrow window and in English.", flush=True)
+
+    # A full library must not push Custom down when switching preset groups.
+    panel.terminate()
+    panel.wait(5)
+    presets_path.write_text(json.dumps({"version": 1, "presets": [
+        {"id": f"user:fixture-{index}", "name": f"Fixture {index:02}",
+         "brightness": round(0.5 + index / 100, 2), "contrast": 1.0, "saturation": 1.0, "temperature": 0.0}
+        for index in range(32)
+    ]}))
+    panel = start("panel-full-library", [repo / "target/debug/lumen-panel"],
+                  {"LUMEN_HYPRLAND_PLUGIN": str(plugin), "WINIT_UNIX_BACKEND": "wayland"})
+    wait_until(panel_window, panel)
+    fit_panel()
+
+    def custom_bounds():
+        return next((json.loads(line[len("bounds: "):])
+                     for line in accessibility("bounds:About custom adjustments").splitlines()
+                     if line.startswith("bounds: ")), None)
+
+    builtin_bounds = wait_until(custom_bounds, panel)
+    dialog_target("~Yours")
+    wait_until(lambda: "Yours (32)" in accessibility(), panel)
+    saved_bounds = wait_until(custom_bounds, panel)
+    assert abs(saved_bounds[1] - builtin_bounds[1]) <= 2, (builtin_bounds, saved_bounds)
+    for _ in range(100):
+        key("Tab")
+        if "focus: Fixture 31\n" in accessibility():
+            break
+    else:
+        raise AssertionError("Last preset is not keyboard-reachable")
+    key("Return")
+    wait_until(lambda: "Fixture 31 ·" in accessibility(), panel)
+    print("A full 32-preset library remains reachable without changing the Custom section position.", flush=True)
 
     # ------------------------------------------------ Direct-scanout blocker
     panel.terminate()

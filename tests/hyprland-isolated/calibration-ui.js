@@ -10,9 +10,14 @@ function visit(node) {
     }
     const raw = ARGV[0] || '';
     const fuzzy = raw.startsWith('~');
-    const target = raw === 'select' ? 'Tutto il sistema' : (fuzzy ? raw.slice(1) : raw);
+    const bounds = raw.startsWith('bounds:');
+    const target = raw === 'select' ? 'Tutto il sistema' : (bounds ? raw.slice(7) : (fuzzy ? raw.slice(1) : raw));
     const matches = fuzzy ? name.includes(target) : name === target;
-    if (matches && node.get_role() === Atspi.Role.PUSH_BUTTON) {
+    if (bounds && matches) {
+        const rect = node.get_component_iface().get_extents(Atspi.CoordType.WINDOW);
+        print(`bounds: ${JSON.stringify([rect.x, rect.y, rect.width, rect.height])}`);
+    }
+    if (!bounds && matches && node.get_role() === Atspi.Role.PUSH_BUTTON) {
         const action = node.get_action_iface();
         if (action && action.do_action(0)) print('Selected system');
     }

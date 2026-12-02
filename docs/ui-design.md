@@ -165,6 +165,21 @@ rinominati senza aggiornare `ui_bridge.rs`.
 
 ## Vincoli pratici
 
+La revisione UX mantiene palette e struttura a due colonne. La sidebar espone
+metadati brevi e dettagli completi tramite `WindowRow.full-detail`; le righe
+supportano focus/Invio/Spazio. Il filtro dell'elenco è segnalato anche nella
+barra collassata, senza cancellare query o cambiare bersaglio.
+
+Il trial mostra anche `trial-window`. La taratura è richiudibile, ma
+`calibration-warning` resta visibile indipendentemente dai dettagli.
+La griglia preset ha un viewport limitato da `preset-grid-max-height` e
+altezza stabile tra i gruppi, senza contenuto vuoto scorrevole per il gruppo
+più corto. Il focus delle tessere ne mantiene la visibilità.
+
+Aiuto raccoglie istruzioni e scorciatoie precedentemente permanenti; si apre
+da footer, Personalizzato o F1, trattiene Tab e restituisce il focus alla
+chiusura. La dicitura del reset generale ne rende esplicito l'ambito.
+
 Il tema chiaro/scuro è definito nei token di `theme.slint`, senza duplicare il
 layout. Il pulsante nella barra di stato alterna **Auto / Chiaro / Scuro**:
 `theme-index` e `theme-changed(int)` collegano Slint alla preferenza Rust

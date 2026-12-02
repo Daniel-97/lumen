@@ -52,5 +52,8 @@ The script writes logs and the isolated `HOME` under a temporary directory
   and filtered icons when the sidebar is collapsed;
 - Auto/Light/Dark theme switching with in-memory pixel checks and preference
   persistence across a panel restart;
+- keyboard-contained help, visible trial targets, compact filter context,
+  collapsible calibration with a persistent replacement warning, and a full
+  32-preset library with stable layout and keyboard access to the last preset;
 - pixel checks for the global filter, including a fullscreen window;
 - direct-scanout blocker bookkeeping and plugin unload/reload.

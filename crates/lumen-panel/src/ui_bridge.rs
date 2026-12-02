@@ -318,7 +318,7 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     };
     ui.set_system_preset(system_label.clone().into());
     if system_selected {
-        let mut calibration = match state.calibration() {
+        let calibration = match state.calibration() {
             Ok(Some(calibration)) => match calibration.values {
                 Some(values) => {
                     let temperature = if values.temperature == 0.0 {
@@ -338,16 +338,17 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
             Ok(None) => language.tr("No external calibration reported").to_owned(),
             Err(_) => language.tr("Information unavailable").to_owned(),
         };
-        if state.system_active()
+        let replaces_calibration = state.system_active()
             && state.calibration().is_ok_and(|calibration| {
                 calibration.is_some_and(|calibration| calibration.replaced_by_system_filter)
-            })
-        {
-            calibration.push('\n');
-            calibration.push_str(
-                language.tr("Lumen's system filter replaces this calibration while active."),
-            );
-        }
+            });
+        ui.set_calibration_warning(if replaces_calibration {
+            language
+                .tr("Lumen's system filter replaces this calibration while active.")
+                .into()
+        } else {
+            "".into()
+        });
         ui.set_system_calibration(calibration.into());
     }
 
@@ -427,9 +428,9 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     ui.set_saturation(params.saturation);
     ui.set_temperature(params.temperature);
     let hint = if state.custom_active() {
-        language.tr("Changes apply live. The 6s trial restarts 1.5s after the last change.")
+        language.tr("Changes apply live during the 6s trial.")
     } else {
-        language.tr("Move a slider to start a 6s trial.")
+        language.tr("Move a slider to start a Custom filter (6s trial).")
     };
     ui.set_custom_hint(hint.into());
 
@@ -496,6 +497,12 @@ fn sync_trial(ui: &MainWindow, state: &PanelState) {
 
 fn window_rows(state: &PanelState, icons: &mut IconCache) -> Vec<WindowRow> {
     let language = state.language();
+    let show_desktop = state.windows().first().is_some_and(|first| {
+        state
+            .windows()
+            .iter()
+            .any(|window| window.workspace != first.workspace)
+    });
     state
         .windows()
         .iter()
@@ -513,7 +520,8 @@ fn window_rows(state: &PanelState, icons: &mut IconCache) -> Vec<WindowRow> {
             WindowRow {
                 address: window.address.clone().into(),
                 label: window.sidebar_title().into(),
-                detail: window_detail(window, language).into(),
+                detail: window_subtitle(window, language, show_desktop).into(),
+                full_detail: window_detail(window, language).into(),
                 icon,
                 active: state.active_address() == Some(window.address.as_str()),
                 selected: state.selected_address() == Some(window.address.as_str()),
@@ -522,6 +530,17 @@ fn window_rows(state: &PanelState, icons: &mut IconCache) -> Vec<WindowRow> {
             }
         })
         .collect()
+}
+
+fn window_subtitle(window: &WindowEntry, language: Language, show_desktop: bool) -> String {
+    if !show_desktop {
+        return window.application_name().to_owned();
+    }
+    let desktop = window.workspace.as_ref().map_or_else(
+        || language.tr("Special desktop").to_owned(),
+        |name| language.format("Desktop {0}", &[name]),
+    );
+    format!("{} · {desktop}", window.application_name())
 }
 
 fn window_detail(window: &WindowEntry, language: Language) -> String {
@@ -584,7 +603,7 @@ fn preview_color(rgb: [u8; 3]) -> Color {
 
 #[cfg(test)]
 mod tests {
-    use super::{Language, WindowEntry, countdown_text, window_detail};
+    use super::{Language, WindowEntry, countdown_text, window_detail, window_subtitle};
 
     #[test]
     fn sidebar_details_distinguish_windows_by_application_and_desktop() {
@@ -601,6 +620,14 @@ mod tests {
         assert_eq!(
             window_detail(&window, Language::English),
             "Firefox · Desktop 2 · 1280x720"
+        );
+        assert_eq!(
+            window_subtitle(&window, Language::English, false),
+            "Firefox"
+        );
+        assert_eq!(
+            window_subtitle(&window, Language::English, true),
+            "Firefox · Desktop 2"
         );
         let named = WindowEntry {
             workspace: Some("Work".to_owned()),

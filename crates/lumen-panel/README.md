@@ -13,7 +13,7 @@ cargo run -p lumen-panel
 
 Con l'adapter Hyprland il pannello:
 
-- nella barra in basso offre un pulsante **Auto / Chiaro / Scuro**. Il tema
+- nella barra in basso offre un pulsante **Tema: Auto / Chiaro / Scuro**. Il tema
   cambia subito e la scelta viene ricordata in `$XDG_CONFIG_HOME/lumen/theme`.
   **Auto** segue il tema di sistema esposto da Slint; anteprime e filtri non
   cambiano con il tema del pannello;
@@ -22,13 +22,18 @@ Con l'adapter Hyprland il pannello:
   finestre con un filtro proprio, non quelle che ereditano il globale. Ricerca e
   selettore si combinano; la vista vale anche da collassata e per le frecce della
   tastiera. Cambiarla non modifica il bersaglio o i filtri. **Tutto il sistema**
-  resta visibile nella sidebar aperta; la vista predefinita è **Tutte**;
+  resta sempre accessibile, anche tramite l'icona nella sidebar collassata;
+  la vista predefinita è **Tutte**;
 - permette di chiudere/riaprire la barra laterale dal pulsante accanto a **Finestre**
   o con **Ctrl+B**. Il separatore si trascina per ridimensionarla; con il focus
   sul separatore, **←/→** regolano la larghezza e **Home/End** raggiungono i limiti.
-  Da chiusa resta una colonna stretta con il pulsante di riapertura e le icone
+  Da chiusa resta una colonna stretta con il pulsante di riapertura, l'icona
+  monitor per **Tutto il sistema** e le icone
   delle finestre in un elenco scorrevole: cliccarle cambia il bersaglio senza
   riaprire la barra o applicare filtri. Le tooltip mostrano titolo e dettagli.
+  Un simbolo sul pulsante di espansione segnala una ricerca o una vista filtrata;
+  la tooltip ne descrive il contesto. Le icone delle finestre indicano anche la
+  presenza di un filtro proprio o ereditato;
   La larghezza scelta resta durante la sessione; **Ctrl+F** o la ricerca digitata
   riaprono la barra senza cambiare il bersaglio o applicare filtri;
 - si apre sulla finestra attiva prima del lancio, anche quando viene richiamata
@@ -41,8 +46,10 @@ Con l'adapter Hyprland il pannello:
   (oppure `$LUMEN_HYPRLAND_PLUGIN`);
 - elenca finestre e preset dal plugin;
 - nella sidebar mette in primo piano il titolo del documento o della pagina;
-  sotto mostra app, desktop e dimensioni. Al passaggio del mouse una tooltip
-  mostra il titolo completo e i dettagli, senza spostare il focus della finestra;
+  sotto mostra l'app e, se ci sono finestre su desktop diversi, il desktop.
+  Dimensioni e dettagli completi restano nella tooltip e nel nome accessibile.
+  Le righe sono raggiungibili con Tab, hanno un focus visibile e si attivano
+  con Invio o Spazio, senza spostare il focus alla finestra del desktop;
 - nel pannello principale omette dimensioni e la dicitura “nessun filtro”;
   mostra lo stato solo se c'è un filtro proprio o ereditato. Le dimensioni
   restano nei dettagli e nella tooltip della sidebar;
@@ -58,8 +65,10 @@ Con l'adapter Hyprland il pannello:
   sono separati dai preset integrati tramite il controllo **Predefiniti /
   I tuoi**. Dopo il salvataggio il pannello passa a **I tuoi**; un puntino sul
   tab nascosto segnala il gruppo del filtro attivo. I due tab condividono la
-  stessa altezza della griglia, così la card **Personalizzato** non si sposta
-  cambiando gruppo. La **×** su una tessera elimina il preset dopo conferma;
+  stessa altezza limitata della griglia, così la card **Personalizzato** non si
+  sposta cambiando gruppo. Le librerie lunghe scorrono nel proprio riquadro;
+  il focus da tastiera mantiene visibile la tessera raggiunta.
+  La **×** su una tessera elimina il preset dopo conferma;
   se era attivo, il filtro resta applicato come **Personalizzato**. Salvare
   non applica né conferma alcun filtro;
 - in cima alla sidebar offre il bersaglio **Tutto il sistema**, con badge del
@@ -68,10 +77,11 @@ Con l'adapter Hyprland il pannello:
   ne conserva le impostazioni; la riattivazione avvia un trial di 6 secondi.
   **Rimuovi sistema** elimina invece anche la configurazione. Un preset neutro
   può essere abilitato, ma non mostra i badge «sistema» sulle finestre;
-- in **Tutto il sistema**, **Taratura del desktop** mostra in sola lettura
+- in **Tutto il sistema**, il pulsante **Taratura del desktop** apre in sola lettura
   saturazione, contrasto e temperatura configurati in `vibrancy.frag`, oppure
   il nome di un altro shader configurato. Questi valori sono separati da
-  **Personalizzato**; un effetto globale di Lumen usa il proprio shader finale;
+  **Personalizzato**; l'avviso sulla sostituzione della taratura resta visibile
+  anche con i dettagli chiusi, quando un effetto globale la sostituisce;
 - applica l’effetto globale a finestre, barre, layer shell, wallpaper e
   pannello, comprese le finestre fullscreen: il direct scanout viene sospeso
   solo mentre il globale ha un effetto visibile; le finestre con un filtro
@@ -80,13 +90,13 @@ Con l'adapter Hyprland il pannello:
   applicato prima del clic;
 - evidenzia con un bordo verde il preset attivo sulla finestra selezionata,
   anche tornando sulla stessa finestra in un secondo momento;
-- accanto al titolo globale **Lumen** mostra **Reset**, che rimuove in
+- accanto al titolo globale **Lumen** mostra **Rimuovi tutti i filtri**, che rimuove in
   un clic tutti i filtri applicati e l’eventuale preset di sistema salvato;
 - sotto il titolo della finestra selezionata mostra **Reset finestra**, che
   rimuove solo il filtro di quella finestra (compare solo se è attivo); con il
   sistema selezionato diventa **Rimuovi sistema**;
 - badge grigio **sistema** sulle finestre che non hanno un filtro proprio;
-- usa un trial fisso di 6s, con countdown nella barra del titolo, **Tieni** /
+- usa un trial fisso di 6s, con preset, bersaglio e countdown nella barra del titolo, **Tieni** /
   **Annulla** e ripristino automatico alla scadenza;
 - mostra sempre la card **Personalizzato** con due barre spesse per **Luce** e
   **Calore** e la sezione richiudibile **Avanzate** con contrasto e
@@ -94,8 +104,12 @@ Con l'adapter Hyprland il pannello:
   filtro in tempo reale e il countdown riparte 1,5 s dopo l’ultima modifica,
   non a ogni singolo movimento. I cursori mostrano i valori del filtro
   personalizzato del bersaglio selezionato, o i valori neutri se non ce n’è uno.
-  Su una finestra, il **Reset** di **Personalizzato** rimuove il filtro
+  La didascalia chiarisce che modificare uno slider passa a **Personalizzato**,
+  senza sommare le regolazioni al preset. Su una finestra, **Ripristina** rimuove il filtro
   personalizzato: la finestra torna a seguire l’eventuale filtro di sistema.
+- **Aiuto**, **F1** o **?** nella card Personalizzato spiegano valori neutri,
+  comportamento dei preset, trial e scorciatoie. Il riquadro si chiude con Esc
+  e restituisce il focus al pulsante Aiuto; Tab resta nel riquadro.
 
 ## Lingua
 

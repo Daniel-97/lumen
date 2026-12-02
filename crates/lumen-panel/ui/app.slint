@@ -5,6 +5,7 @@ export struct WindowRow {
     address: string,
     label: string,
     detail: string,
+    full-detail: string,
     icon: image,
     active: bool,
     selected: bool,
@@ -47,6 +48,24 @@ component SectionTitle inherits Text {
     vertical-alignment: center;
 }
 
+component TextTip inherits Rectangle {
+    in property <string> text;
+    width: Theme.tooltip-width;
+    background: Theme.panel-raised;
+    border-radius: Theme.radius-md;
+    border-width: Theme.hairline;
+    border-color: Theme.border-strong;
+    VerticalLayout {
+        padding: Theme.space-md;
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: Theme.font-sm;
+            wrap: word-wrap;
+        }
+    }
+}
+
 component Pill inherits Rectangle {
     in property <string> text;
     in property <color> fg: Theme.text-muted;
@@ -77,6 +96,7 @@ component PresetTile inherits Rectangle {
     in property <bool> applied: false;
     callback clicked();
     callback remove();
+    callback focused();
 
     height: self.width * 10 / 16 + Theme.preset-tile-label-height + Theme.space-xs;
 
@@ -225,6 +245,7 @@ component PresetTile inherits Rectangle {
         width: parent.width;
         height: parent.height;
         focus-on-click: false;
+        changed has-focus => { if (self.has-focus) { root.focused(); } }
         key-pressed(event) => {
             if (!event.modifiers.control && (event.text == Key.Return || event.text == " ")) {
                 root.clicked();
@@ -272,6 +293,7 @@ component PresetTile inherits Rectangle {
             width: parent.width;
             height: parent.height;
             focus-on-click: false;
+            changed has-focus => { if (self.has-focus) { root.focused(); } }
             key-pressed(event) => {
                 if (event.text == Key.Return || event.text == Key.Space) {
                     root.remove();
@@ -408,6 +430,7 @@ component ActionButton inherits Rectangle {
 // System target row at the top of the sidebar.
 component SystemRow inherits Rectangle {
     in property <bool> selected: false;
+    in property <bool> icon-only: false;
     in property <bool> effect-enabled: false;
     in property <bool> active: false;
     in property <string> preset;
@@ -417,6 +440,26 @@ component SystemRow inherits Rectangle {
     accessible-role: button;
     accessible-label: @tr("Whole system");
     accessible-action-default => { root.clicked(); }
+
+    Tooltip {
+        Rectangle {
+            width: Theme.pill-max-width * 2;
+            height: Theme.control-height;
+            background: Theme.panel-raised;
+            border-radius: Theme.radius-md;
+            border-width: Theme.hairline;
+            border-color: Theme.border-strong;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: @tr("Whole system");
+                color: Theme.text;
+                font-size: Theme.font-sm;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
 
     touch := TouchArea {
         x: 0px;
@@ -451,8 +494,19 @@ component SystemRow inherits Rectangle {
             background: Theme.accent;
         }
 
-        HorizontalLayout {
-            padding-left: Theme.space-md;
+        Image {
+            x: root.icon-only ? (parent.width - self.width) / 2
+                : Theme.space-md + (Theme.sidebar-icon-slot - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: Theme.sidebar-icon-size;
+            height: Theme.sidebar-icon-size;
+            source: @image-url("icons/monitor.svg");
+            colorize: Theme.text;
+            image-fit: contain;
+        }
+
+        if !root.icon-only : HorizontalLayout {
+            padding-left: Theme.space-md + Theme.sidebar-icon-slot + Theme.space-sm;
             padding-right: Theme.space-md;
             spacing: Theme.space-sm;
 
@@ -513,7 +567,9 @@ component SidebarRow inherits Rectangle {
 
     height: Theme.row-height;
     accessible-role: button;
-    accessible-label: root.entry.label + " · " + root.entry.detail;
+    accessible-label: root.entry.label + " · " + root.entry.full-detail
+        + (root.entry.badge != "" ? " · " + @tr("Own filter") + ": " + root.entry.badge
+            : (root.entry.system ? " · " + @tr("Inherits from system") : ""));
     accessible-action-default => { root.clicked(); }
 
     Tooltip {
@@ -533,7 +589,7 @@ component SidebarRow inherits Rectangle {
                     wrap: word-wrap;
                 }
                 Text {
-                    text: root.entry.detail;
+                    text: root.entry.full-detail;
                     color: Theme.text-muted;
                     font-size: Theme.font-xs;
                     wrap: word-wrap;
@@ -551,6 +607,8 @@ component SidebarRow inherits Rectangle {
         background: root.entry.selected
             ? Theme.surface-selected
             : (touch.has-hover ? Theme.surface-hover : transparent);
+        border-width: row-fs.has-focus ? Theme.focus-width : 0px;
+        border-color: Theme.focus;
 
         if root.entry.selected : Rectangle {
             x: 0px;
@@ -651,9 +709,40 @@ component SidebarRow inherits Rectangle {
             }
         }
 
+        if root.icon-only && (root.entry.badge != "" || root.entry.system) : Rectangle {
+            x: parent.width - Theme.status-icon-size - Theme.space-2xs;
+            y: parent.height - Theme.status-icon-size - Theme.space-2xs;
+            width: Theme.status-icon-size;
+            height: Theme.status-icon-size;
+            border-radius: Theme.radius-sm;
+            background: Theme.panel-raised;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: @image-url("icons/filter.svg");
+                colorize: root.entry.badge != "" ? Theme.success : Theme.text-muted;
+            }
+        }
+
         touch := TouchArea {
             mouse-cursor: pointer;
-            clicked => { root.clicked(); }
+            clicked => {
+                row-fs.focus();
+                root.clicked();
+            }
+        }
+    }
+
+    row-fs := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
         }
     }
 }
@@ -1012,6 +1101,7 @@ component CustomCard inherits Rectangle {
     callback edited();
     callback reset();
     callback save-requested();
+    callback help-requested();
 
     property <bool> advanced-open: false;
 
@@ -1036,23 +1126,30 @@ component CustomCard inherits Rectangle {
                 horizontal-stretch: 1;
             }
             ActionButton {
+                text: "?";
+                accessible-label: @tr("About custom adjustments");
+                variant: "quiet";
+                compact: true;
+                clicked => { root.help-requested(); }
+            }
+            ActionButton {
                 text: @tr("Save preset");
                 accessible-label: @tr("Save current settings as a preset");
                 compact: true;
                 clicked => { root.save-requested(); }
             }
             ActionButton {
-                text: @tr("Reset");
+                text: @tr("Reset custom");
                 accessible-label: @tr("Reset custom filter");
                 compact: true;
                 clicked => { root.reset(); }
             }
         }
 
-        Text {
-            text: @tr("The mark shows the neutral value: brightness 100%, warmth 0.00, contrast and saturation 1.00. At these values Lumen does not change the color.");
+        if root.hint != "" : Text {
+            text: root.hint;
             color: Theme.text-muted;
-            font-size: Theme.font-xs;
+            font-size: Theme.font-sm;
             wrap: word-wrap;
         }
 
@@ -1160,15 +1257,6 @@ component CustomCard inherits Rectangle {
             }
         }
 
-        if root.hint != "" : Text {
-            height: Theme.text-2-lines;
-            text: root.hint;
-            color: Theme.text-faint;
-            font-size: Theme.font-xs;
-            wrap: word-wrap;
-            overflow: elide;
-            vertical-alignment: bottom;
-        }
     }
 }
 
@@ -1356,6 +1444,12 @@ export component MainWindow inherits Window {
     in property <bool> system-active: false;
     in property <string> system-preset;
     in property <string> system-calibration;
+    in property <string> calibration-warning;
+    property <bool> calibration-open: false;
+    property <bool> help-visible: false;
+    property <string> window-view-description: (root.only-filtered
+        ? @tr("Only windows with their own filter") : @tr("All windows"))
+        + (root.search != "" ? "\n" + @tr("Search") + ": " + root.search : "");
 
     in property <bool> trial-visible: false;
     in property <bool> trial-paused: false;
@@ -1407,13 +1501,28 @@ export component MainWindow inherits Window {
         sidebar-toggle.take-focus();
     }
 
+    function clear-search() {
+        root.search = "";
+        root.search-changed();
+        search-field.focus();
+    }
+
     shortcut-scope := FocusScope {
+        enabled: !root.help-visible;
         x: 0px;
         y: 0px;
         width: 100%;
         height: 100%;
         focus-on-tab-navigation: false;
 
+        KeyBinding {
+            keys: @keys(F1);
+            activated => {
+                if (!root.preset-dialog-visible && !root.preset-delete-visible) {
+                    root.help-visible = true;
+                }
+            }
+        }
         KeyBinding {
             keys: @keys(Control + R);
             activated => { root.refresh(); }
@@ -1540,7 +1649,8 @@ export component MainWindow inherits Window {
                     if root.has-window-filters || root.system-preset != "" : VerticalLayout {
                         alignment: center;
                         ActionButton {
-                            text: @tr("Reset");
+                            text: @tr("Remove all filters");
+                            variant: "quiet";
                             compact: true;
                             accessible-label: @tr("Remove all filters");
                             clicked => { root.clear-filters(); }
@@ -1566,22 +1676,35 @@ export component MainWindow inherits Window {
                             border-color: root.trial-paused ? Theme.border : Theme.warning-line;
                             clip: true;
 
+                            Tooltip {
+                                TextTip { text: root.trial-text + "\n" + root.trial-window; }
+                            }
+
                             HorizontalLayout {
                                 padding-left: Theme.space-md;
                                 padding-right: Theme.space-xs;
-                                padding-top: 8px;
-                                padding-bottom: 8px;
+                                padding-top: Theme.space-xs;
+                                padding-bottom: Theme.space-xs;
                                 spacing: Theme.space-sm;
                                 alignment: center;
 
-                                Text {
+                                VerticalLayout {
                                     width: 112px;
-                                    text: root.trial-paused ? @tr("paused") : root.trial-text;
-                                    color: root.trial-paused ? Theme.text-muted : Theme.warning;
-                                    font-size: Theme.font-sm;
-                                    font-weight: Theme.weight-semibold;
-                                    vertical-alignment: center;
-                                    overflow: elide;
+                                    spacing: Theme.space-2xs;
+                                    alignment: center;
+                                    Text {
+                                        text: root.trial-paused ? @tr("paused") : root.trial-text;
+                                        color: root.trial-paused ? Theme.text-muted : Theme.warning;
+                                        font-size: Theme.font-sm;
+                                        font-weight: Theme.weight-semibold;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: root.trial-window;
+                                        color: Theme.text-muted;
+                                        font-size: Theme.font-xs;
+                                        overflow: elide;
+                                    }
                                 }
                                 ActionButton {
                                     text: @tr("Keep");
@@ -1700,12 +1823,28 @@ export component MainWindow inherits Window {
                                 font-size: Theme.font-sm;
                                 vertical-alignment: center;
                             }
-                            sidebar-toggle := ActionButton {
-                                text: root.sidebar-visible
-                                    ? @tr("Collapse sidebar") : @tr("Expand sidebar");
-                                icon: root.sidebar-visible
-                                    ? @image-url("icons/chevron-left.svg") : @image-url("icons/chevron-right.svg");
-                                clicked => { root.toggle-sidebar(); }
+                            Rectangle {
+                                width: Theme.control-height;
+                                height: Theme.control-height;
+                                sidebar-toggle := ActionButton {
+                                    width: parent.width;
+                                    text: root.sidebar-visible
+                                        ? @tr("Collapse sidebar") : @tr("Expand sidebar");
+                                    icon: root.sidebar-visible
+                                        ? @image-url("icons/chevron-left.svg") : @image-url("icons/chevron-right.svg");
+                                    clicked => { root.toggle-sidebar(); }
+                                }
+                                Tooltip {
+                                    TextTip { text: root.window-view-description; }
+                                }
+                                if !root.sidebar-visible && (root.only-filtered || root.search != "") : Image {
+                                    x: parent.width - Theme.status-icon-size;
+                                    width: Theme.status-icon-size;
+                                    height: Theme.status-icon-size;
+                                    source: @image-url("icons/filter.svg");
+                                    colorize: Theme.accent;
+                                    accessible-label: root.window-view-description;
+                                }
                             }
                         }
 
@@ -1751,6 +1890,9 @@ export component MainWindow inherits Window {
                                 y: 0px;
                                 width: Theme.space-2xl;
                                 height: parent.height;
+                                accessible-role: button;
+                                accessible-label: @tr("Clear search");
+                                accessible-action-default => { root.clear-search(); }
 
                                 Text {
                                     x: 0px;
@@ -1766,10 +1908,24 @@ export component MainWindow inherits Window {
 
                                 clear-touch := TouchArea {
                                     mouse-cursor: pointer;
-                                    clicked => {
-                                        root.search = "";
-                                        root.search-changed();
+                                    clicked => { root.clear-search(); }
+                                }
+                                clear-focus := FocusScope {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    focus-on-click: false;
+                                    key-pressed(event) => {
+                                        if (event.text == Key.Return || event.text == Key.Space) {
+                                            root.clear-search();
+                                            return accept;
+                                        }
+                                        reject
                                     }
+                                }
+                                FocusRing {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    active: clear-focus.has-focus;
                                 }
                             }
 
@@ -1785,7 +1941,8 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        if root.sidebar-visible : SystemRow {
+                        SystemRow {
+                            icon-only: !root.sidebar-visible;
                             selected: root.system-selected;
                             effect-enabled: root.system-enabled;
                             active: root.system-active;
@@ -2005,16 +2162,24 @@ export component MainWindow inherits Window {
                         if root.system-selected : VerticalLayout {
                             spacing: Theme.space-2xs;
 
-                            Text {
+                            ActionButton {
                                 text: @tr("Desktop calibration");
-                                color: Theme.text;
-                                font-size: Theme.font-sm;
-                                font-weight: Theme.weight-semibold;
+                                compact: true;
+                                accessible-label: root.calibration-open
+                                    ? @tr("Hide desktop calibration") : @tr("Show desktop calibration");
+                                accessible-checked: root.calibration-open;
+                                clicked => { root.calibration-open = !root.calibration-open; }
                             }
 
-                            Text {
+                            if root.calibration-open : Text {
                                 text: root.system-calibration;
                                 color: Theme.text-muted;
+                                font-size: Theme.font-sm;
+                                wrap: word-wrap;
+                            }
+                            if root.calibration-warning != "" : Text {
+                                text: root.calibration-warning;
+                                color: Theme.warning;
                                 font-size: Theme.font-sm;
                                 wrap: word-wrap;
                             }
@@ -2022,7 +2187,7 @@ export component MainWindow inherits Window {
                     }
 
                     // Scrollable content
-                    ScrollView {
+                    main-scroll := ScrollView {
                         vertical-stretch: 1;
 
                         VerticalLayout {
@@ -2077,54 +2242,68 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                grid := Rectangle {
-                                    property <int> cols: 4;
-                                    property <length> slot: (self.width - (self.cols - 1) * Theme.space-sm) / self.cols;
-                                    property <length> cell: self.slot * Theme.preset-tile-scale;
-                                    // Keep the same height on both tabs so the Custom
-                                    // card never jumps when switching groups.
-                                    property <int> rows: Math.max(1, Math.max(
-                                        Math.ceil(root.builtin-preset-count / self.cols),
-                                        Math.ceil(root.user-preset-count / self.cols)));
-                                    property <length> tile-height: self.cell * 10 / 16
-                                        + Theme.preset-tile-label-height
-                                        + Theme.space-xs;
+                                preset-viewport := ScrollView {
+                                    property <int> current-tab: root.preset-tab;
+                                    horizontal-scrollbar-policy: always-off;
+                                    height: Math.min(Theme.preset-grid-max-height,
+                                        grid.reserved-rows * grid.tile-height
+                                        + (grid.reserved-rows - 1) * Theme.space-md);
+                                    changed current-tab => { self.content-y = 0px; }
 
-                                    height: self.rows > 0
-                                        ? self.rows * self.tile-height + (self.rows - 1) * Theme.space-md
-                                        : 0px;
+                                    grid := Rectangle {
+                                        width: preset-viewport.visible-width;
+                                        property <int> cols: 4;
+                                        property <length> slot: (self.width - (self.cols - 1) * Theme.space-sm) / self.cols;
+                                        property <length> cell: self.slot * Theme.preset-tile-scale;
+                                        // Reserve the same bounded height on both tabs.
+                                        property <int> reserved-rows: Math.max(1, Math.max(
+                                            Math.ceil(root.builtin-preset-count / self.cols),
+                                            Math.ceil(root.user-preset-count / self.cols)));
+                                        property <int> rows: Math.max(1, Math.ceil(root.presets.length / self.cols));
+                                        property <length> tile-height: self.cell * 10 / 16
+                                            + Theme.preset-tile-label-height
+                                            + Theme.space-xs;
+                                        height: self.rows * self.tile-height + (self.rows - 1) * Theme.space-md;
 
-                                    for preset[i] in root.presets : PresetTile {
-                                        x: Math.mod(i, grid.cols) * (grid.slot + Theme.space-sm)
-                                            + (grid.slot - grid.cell) / 2;
-                                        y: Math.floor(i / grid.cols) * (grid.tile-height + Theme.space-md);
-                                        width: grid.cell;
-                                        preset: preset;
-                                        applied: preset.applied;
-                                        clicked => { root.select-preset(preset.name); }
-                                        remove => { root.request-remove-preset(preset.name); }
-                                    }
+                                        for preset[i] in root.presets : PresetTile {
+                                            x: Math.mod(i, grid.cols) * (grid.slot + Theme.space-sm)
+                                                + (grid.slot - grid.cell) / 2;
+                                            y: Math.floor(i / grid.cols) * (grid.tile-height + Theme.space-md);
+                                            width: grid.cell;
+                                            preset: preset;
+                                            applied: preset.applied;
+                                            clicked => { root.select-preset(preset.name); }
+                                            remove => { root.request-remove-preset(preset.name); }
+                                            focused => {
+                                                main-scroll.content-y = 0px;
+                                                preset-viewport.content-y = Math.clamp(
+                                                    preset-viewport.content-y,
+                                                    -self.y,
+                                                    Math.min(0px, preset-viewport.visible-height - self.y - self.height));
+                                            }
+                                        }
 
-                                    if root.presets.length == 0 : Rectangle {
-                                        width: parent.width;
-                                        height: parent.height;
-                                        border-radius: Theme.radius-md;
-                                        background: Theme.panel-raised;
-                                        border-width: Theme.hairline;
-                                        border-color: Theme.border;
-
-                                        Text {
-                                            x: Theme.space-md;
-                                            y: 0px;
-                                            width: parent.width - Theme.space-md * 2;
+                                        if root.presets.length == 0 : Rectangle {
+                                            width: parent.width;
                                             height: parent.height;
-                                            text: root.preset-tab == 1
-                                                ? @tr("No saved presets. Use Save preset in Custom.")
-                                                : @tr("No presets available. Check the desktop integration.");
-                                            color: Theme.text-muted;
-                                            font-size: Theme.font-sm;
-                                            vertical-alignment: center;
-                                            overflow: elide;
+                                            border-radius: Theme.radius-md;
+                                            background: Theme.panel-raised;
+                                            border-width: Theme.hairline;
+                                            border-color: Theme.border;
+
+                                            Text {
+                                                x: Theme.space-md;
+                                                y: 0px;
+                                                width: parent.width - Theme.space-md * 2;
+                                                height: parent.height;
+                                                text: root.preset-tab == 1
+                                                    ? @tr("No saved presets. Use Save preset in Custom.")
+                                                    : @tr("No presets available. Check the desktop integration.");
+                                                color: Theme.text-muted;
+                                                font-size: Theme.font-sm;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
                                         }
                                     }
                                 }
@@ -2154,6 +2333,7 @@ export component MainWindow inherits Window {
                                     root.preset-name = "";
                                     root.open-preset-dialog();
                                 }
+                                help-requested => { root.help-visible = true; }
                             }
                         }
                     }
@@ -2187,20 +2367,21 @@ export component MainWindow inherits Window {
                         vertical-alignment: center;
                         overflow: elide;
                     }
-                    if !root.narrow : Text {
-                        horizontal-stretch: 0;
-                        text: @tr("Type to search · Esc clears · Ctrl+Enter applies · Ctrl+R refreshes · ↑↓ windows");
-                        color: Theme.text-faint;
-                        font-size: Theme.font-xs;
-                        vertical-alignment: center;
-                        overflow: elide;
+                    VerticalLayout {
+                        alignment: center;
+                        help-button := ActionButton {
+                            text: @tr("Help");
+                            compact: true;
+                            variant: "quiet";
+                            clicked => { root.help-visible = true; }
+                        }
                     }
                     VerticalLayout {
                         alignment: center;
                         ActionButton {
                             compact: true;
-                            text: root.theme-index == 1 ? @tr("Light")
-                                : (root.theme-index == 2 ? @tr("Dark") : @tr("Auto"));
+                            text: root.theme-index == 1 ? @tr("Theme: Light")
+                                : (root.theme-index == 2 ? @tr("Theme: Dark") : @tr("Theme: Auto"));
                             accessible-label: root.theme-index == 1 ? @tr("Theme: Light")
                                 : (root.theme-index == 2 ? @tr("Theme: Dark") : @tr("Theme: Auto"));
                             clicked => { root.theme-changed(Math.mod(root.theme-index + 1, 3)); }
@@ -2218,6 +2399,97 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+        }
+    }
+
+    // -------------------------------------------------------------- Help
+    if root.help-visible : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Theme.modal-overlay;
+        TouchArea {
+            clicked => { root.help-visible = false; }
+        }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: Math.min(560px, root.width - Theme.space-2xl * 2);
+            height: Math.min(480px, root.height - Theme.space-2xl * 2);
+            background: Theme.panel-raised;
+            border-radius: Theme.radius-lg;
+            border-width: Theme.hairline;
+            border-color: Theme.border-strong;
+            accessible-role: groupbox;
+            accessible-label: @tr("Help");
+            TouchArea { }
+            init => { close-help.take-focus(); }
+            FocusScope {
+                width: parent.width;
+                height: parent.height;
+                focus-on-tab-navigation: false;
+                capture-key-pressed(event) => {
+                    if (event.text == Key.Tab || event.text == Key.Backtab) {
+                        close-help.take-focus();
+                        return accept;
+                    }
+                    reject
+                }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.help-visible = false;
+                        return accept;
+                    }
+                    reject
+                }
+                VerticalLayout {
+                    padding: Theme.space-xl;
+                    spacing: Theme.space-md;
+                    Text {
+                        text: @tr("Using Lumen");
+                        color: Theme.text;
+                        font-size: Theme.font-xl;
+                        font-weight: Theme.weight-semibold;
+                    }
+                    Text {
+                        text: @tr("Choose a window or Whole system, then a preset. Moving a slider switches to Custom instead of adding to the preset.");
+                        color: Theme.text;
+                        font-size: Theme.font-md;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: @tr("The mark shows the neutral value: brightness 100%, warmth 0.00, contrast and saturation 1.00. At these values Lumen does not change the color.");
+                        color: Theme.text-muted;
+                        font-size: Theme.font-sm;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: @tr("Changes use a 6s trial. Keep confirms; Cancel restores the previous state. Custom edits restart the trial 1.5s after the last change.");
+                        color: Theme.text-muted;
+                        font-size: Theme.font-sm;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: @tr("Ctrl+F: search · Esc: clear search\nCtrl+B: collapse sidebar · Ctrl+R: refresh\n↑/↓: choose window · ←/→: adjust a slider or divider\nCtrl+Enter: apply · F1: help");
+                        color: Theme.text-muted;
+                        font-size: Theme.font-sm;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        alignment: end;
+                        close-help := ActionButton {
+                            text: @tr("Close");
+                            clicked => { root.help-visible = false; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    changed help-visible => {
+        if (!root.help-visible) {
+            help-button.take-focus();
         }
     }
 

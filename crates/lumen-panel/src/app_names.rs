@@ -97,6 +97,14 @@ impl AppNames {
                     .filter(|entry| last_segment(&entry.id) == Some(last))
                     .max_by_key(|entry| common_prefix_len(&entry.id, app_id))
             })
+            .or_else(|| {
+                let mut matches = self
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.name.eq_ignore_ascii_case(app_id));
+                let entry = matches.next()?;
+                matches.next().is_none().then_some(entry)
+            })
     }
 }
 
@@ -370,6 +378,44 @@ mod tests {
         assert_eq!(fallback_name("com.mitchell.ghostty"), "Ghostty");
         assert_eq!(fallback_name("org.gnome.Nautilus"), "Nautilus");
         assert_eq!(fallback_name(""), "");
+    }
+
+    #[test]
+    fn resolves_unique_app_names_without_guessing_between_duplicates() {
+        let entry = DesktopEntry {
+            id: "info.portfolio_performance.portfolioperformance".to_owned(),
+            wm_class: String::new(),
+            name: "Portfolio Performance".to_owned(),
+            icon: Some("info.portfolio_performance.PortfolioPerformance".to_owned()),
+        };
+        let names = AppNames {
+            entries: vec![entry.clone()].into(),
+            cache: HashMap::new(),
+            icon_cache: HashMap::new(),
+        };
+        assert_eq!(
+            names
+                .find("portfolio performance")
+                .and_then(|entry| entry.icon.as_deref()),
+            Some("info.portfolio_performance.PortfolioPerformance")
+        );
+        assert!(names.find("Portfolio Performance").is_some());
+        assert!(names.find("portfolio").is_none());
+        assert!(names.find("performance").is_none());
+
+        let names = AppNames {
+            entries: vec![
+                entry.clone(),
+                DesktopEntry {
+                    id: "another.app".to_owned(),
+                    ..entry.clone()
+                },
+            ]
+            .into(),
+            ..names
+        };
+        assert!(names.find("portfolio performance").is_none());
+        assert!(names.find(&entry.id).is_some());
     }
 
     #[test]
