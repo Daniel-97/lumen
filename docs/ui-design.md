@@ -164,6 +164,18 @@ rinominati senza aggiornare `ui_bridge.rs`.
 
 ## Vincoli pratici
 
+La barra laterale è stato locale Slint: il pulsante accanto a **Finestre** o `Ctrl+B`
+la chiude/riapre, senza cambiare selezione o filtri. Da chiusa resta una colonna
+stretta con il pulsante di riapertura e la stessa `ListView` in modalità icone,
+senza comandi nell'header. Le icone mantengono selezione, tooltip e azioni
+accessibili; cambiare finestra non riapre la barra né applica filtri.
+La freccia del pulsante è un SVG centrato, indipendente dalle metriche del font.
+Il separatore permette
+trascinamento e regolazione da tastiera (`←/→`, `Home/End`), rispettando i
+limiti in `theme.slint` e lo spazio minimo per il contenuto. La larghezza scelta
+resta durante la sessione, senza nuovo file di preferenze. `Ctrl+F` e la ricerca
+digitata riaprono la barra se nascosta; dialoghi aperti mantengono la precedenza.
+
 - Slint non usa CSS: i colori sono `#rrggbb` o `#rrggbbaa`, le misure sono
   `px`/`rem`.
 - I layout disponibili sono `VerticalLayout`, `HorizontalLayout`,

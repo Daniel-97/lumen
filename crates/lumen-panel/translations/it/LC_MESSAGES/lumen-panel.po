@@ -103,6 +103,15 @@ msgstr "Rimuovi l'effetto di sistema"
 msgid "Remove the filter from the selected window"
 msgstr "Rimuovi il filtro dalla finestra selezionata"
 
+msgid "Collapse sidebar"
+msgstr "Comprimi barra laterale"
+
+msgid "Expand sidebar"
+msgstr "Espandi barra laterale"
+
+msgid "Sidebar width"
+msgstr "Larghezza barra laterale"
+
 msgid "Desktop calibration"
 msgstr "Taratura del desktop"
 

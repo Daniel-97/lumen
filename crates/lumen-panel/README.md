@@ -13,6 +13,14 @@ cargo run -p lumen-panel
 
 Con l'adapter Hyprland il pannello:
 
+- permette di chiudere/riaprire la barra laterale dal pulsante accanto a **Finestre**
+  o con **Ctrl+B**. Il separatore si trascina per ridimensionarla; con il focus
+  sul separatore, **←/→** regolano la larghezza e **Home/End** raggiungono i limiti.
+  Da chiusa resta una colonna stretta con il pulsante di riapertura e le icone
+  delle finestre in un elenco scorrevole: cliccarle cambia il bersaglio senza
+  riaprire la barra o applicare filtri. Le tooltip mostrano titolo e dettagli.
+  La larghezza scelta resta durante la sessione; **Ctrl+F** o la ricerca digitata
+  riaprono la barra senza cambiare il bersaglio o applicare filtri;
 - si apre sulla finestra attiva prima del lancio, anche quando viene richiamata
   un’istanza già aperta. La selezione viene portata in vista nella sidebar;
   una ricerca precedente viene cancellata per non nascondere il bersaglio.

@@ -433,6 +433,62 @@ void main() { fragColor = texture(tex, v_texcoord); }
         subprocess.run(command, env=env, check=True, timeout=3)
         time.sleep(0.13)
 
+    def sidebar_width():
+        prefix = "value: Larghezza barra laterale "
+        return next((float(line[len(prefix):]) for line in accessibility().splitlines()
+                     if line.startswith(prefix)), None)
+
+    def focus_sidebar_divider():
+        wait_until(lambda: "Selected system" in accessibility("Comprimi barra laterale"), panel)
+        wait_until(lambda: "button: Espandi barra laterale" in accessibility(), panel)
+        wait_until(lambda: "Selected system" in accessibility("Espandi barra laterale"), panel)
+        wait_until(lambda: "button: Comprimi barra laterale" in accessibility(), panel)
+        for _ in range(35):
+            key("Tab")
+            if "focus: Larghezza barra laterale" in accessibility():
+                return
+        raise AssertionError("Sidebar divider not reached with Tab")
+
+    wait_until(lambda: sidebar_width() is not None, panel)
+    original_width = sidebar_width()
+    focus_sidebar_divider()
+    key("Left")
+    wait_until(lambda: abs(sidebar_width() - (original_width - 16)) < 2, panel)
+    key("Right")
+    wait_until(lambda: abs(sidebar_width() - original_width) < 2, panel)
+    key("Home")
+    wait_until(lambda: abs(sidebar_width() - 224) < 2, panel)
+    key("End")
+    wider_sidebar = wait_until(lambda: value if (value := sidebar_width()) > original_width else None, panel)
+    wait_until(lambda: "Selected system" in accessibility("Comprimi barra laterale"), panel)
+    wait_until(lambda: "button: Espandi barra laterale" in accessibility(), panel)
+    assert sidebar_width() is None
+    collapsed_tree = accessibility()
+    assert "label: Finestre\n" not in collapsed_tree
+    assert "button: Tutto il sistema\n" not in collapsed_tree
+    before_filters = ctl("lumen", "list")
+    before_system = status()
+    for app, title in (("lumen-float", "Float"), ("lumen-tile", "Tile")):
+        assert f"button: {app} ·" in collapsed_tree
+        wait_until(lambda: "Selected system" in accessibility(f"~{app}"), panel)
+        wait_until(lambda: f"label: {title} — {app}\n" in accessibility(), panel)
+        assert "button: Espandi barra laterale" in accessibility()
+    assert ctl("lumen", "list") == before_filters
+    assert status() == before_system
+    wait_until(lambda: "Selected system" in accessibility("Espandi barra laterale"), panel)
+    wait_until(lambda: "button: Comprimi barra laterale" in accessibility(), panel)
+    assert abs(sidebar_width() - wider_sidebar) < 2
+    wait_until(lambda: "Selected system" in accessibility("Comprimi barra laterale"), panel)
+    key("x")
+    wait_until(lambda: "button: Comprimi barra laterale" in accessibility(), panel)
+    key("Escape")
+    focus_sidebar_divider()
+    key("Home")
+    for _ in range(6):
+        key("Right")
+    wait_until(lambda: abs(sidebar_width() - 320) < 2, panel)
+    print("Sidebar collapses, restores its width, reopens for search, and resizes with keyboard limits.", flush=True)
+
     ctl("lumen", "set", float_window["address"], "custom", "0", "0.65", "1.25", "0.75", "-0.25",
         expected="lumen: filter applied")
     system("set", "night", "0")

@@ -46,5 +46,7 @@ The script writes logs and the isolated `HOME` under a temporary directory
 - trial expiry, confirmation and late revert for window and system filters;
 - the panel: window targeting on launch, preset save/apply/delete, language
   switch, keyboard focus and retry after a plugin disconnect;
+- sidebar collapse/expand, compact window selection without applying filters,
+  width restoration, keyboard resizing and search reopening;
 - pixel checks for the global filter, including a fullscreen window;
 - direct-scanout blocker bookkeeping and plugin unload/reload.

@@ -294,6 +294,7 @@ component PresetTile inherits Rectangle {
 // variant: "primary" | "secondary" | "quiet" | "danger"
 component ActionButton inherits Rectangle {
     in property <string> text;
+    in property <image> icon;
     in property <string> variant: "secondary";
     in property <bool> enabled: true;
     in property <bool> compact: false;
@@ -305,8 +306,8 @@ component ActionButton inherits Rectangle {
     property <bool> hot: touch.has-hover || touch.pressed;
 
     height: root.compact ? Theme.control-height-sm : Theme.control-height;
-    min-width: label.preferred-width + Theme.space-lg * 2;
-    preferred-width: label.preferred-width + Theme.space-lg * 2;
+    min-width: root.icon.width > 0 ? root.height : label.preferred-width + Theme.space-lg * 2;
+    preferred-width: root.icon.width > 0 ? root.height : label.preferred-width + Theme.space-lg * 2;
     horizontal-stretch: 0;
     border-radius: Theme.radius-md;
 
@@ -334,6 +335,7 @@ component ActionButton inherits Rectangle {
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
 
     label := Text {
+        visible: root.icon.width == 0;
         x: 0px;
         y: 0px;
         width: parent.width;
@@ -348,6 +350,16 @@ component ActionButton inherits Rectangle {
         font-weight: Theme.weight-semibold;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+
+    if root.icon.width > 0 : Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: Theme.button-icon-size;
+        height: Theme.button-icon-size;
+        source: root.icon;
+        colorize: root.enabled ? Theme.text : Theme.text-faint;
+        image-fit: contain;
     }
 
     FocusRing {
@@ -570,6 +582,7 @@ component SystemRow inherits Rectangle {
 component SidebarRow inherits Rectangle {
     in property <WindowRow> entry;
     in property <bool> compact: false;
+    in property <bool> icon-only: false;
     callback clicked();
 
     height: Theme.row-height;
@@ -623,30 +636,39 @@ component SidebarRow inherits Rectangle {
         }
 
         HorizontalLayout {
-            padding-left: Theme.space-md;
-            padding-right: Theme.space-md;
+            padding-left: root.icon-only ? (root.width - Theme.sidebar-icon-slot) / 2 : Theme.space-md;
+            padding-right: root.icon-only ? (root.width - Theme.sidebar-icon-slot) / 2 : Theme.space-md;
             spacing: Theme.space-sm;
 
             VerticalLayout {
-                width: 28px;
+                width: Theme.sidebar-icon-slot;
                 alignment: center;
 
                 if root.entry.icon.width > 0 : Image {
-                    width: 26px;
-                    height: 26px;
+                    width: Theme.sidebar-icon-size;
+                    height: Theme.sidebar-icon-size;
                     source: root.entry.icon;
                     image-fit: contain;
                 }
 
                 if root.entry.icon.width == 0 : Rectangle {
-                    width: 26px;
-                    height: 26px;
+                    width: Theme.sidebar-icon-size;
+                    height: Theme.sidebar-icon-size;
                     border-radius: Theme.radius-sm;
                     background: Theme.surface;
+                    border-width: Theme.hairline;
+                    border-color: Theme.border-strong;
+                    Rectangle {
+                        x: Theme.space-xs;
+                        y: Theme.space-sm;
+                        width: parent.width - Theme.space-xs * 2;
+                        height: Theme.hairline;
+                        background: Theme.text-faint;
+                    }
                 }
             }
 
-            VerticalLayout {
+            if !root.icon-only : VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
                 spacing: Theme.space-2xs;
@@ -1439,6 +1461,15 @@ export component MainWindow inherits Window {
     callback select-next();
 
     property <bool> narrow: root.width < Theme.breakpoint-narrow;
+    property <bool> sidebar-visible: true;
+    property <length> sidebar-width: root.narrow ? Theme.sidebar-width-narrow : Theme.sidebar-width;
+    property <length> sidebar-max-width: Math.max(Theme.sidebar-min-width,
+        root.width - Theme.filter-pane-min-width - Theme.sidebar-divider-width);
+
+    function toggle-sidebar() {
+        root.sidebar-visible = !root.sidebar-visible;
+        sidebar-toggle.take-focus();
+    }
 
     shortcut-scope := FocusScope {
         x: 0px;
@@ -1453,7 +1484,20 @@ export component MainWindow inherits Window {
         }
         KeyBinding {
             keys: @keys(Control + F);
-            activated => { search-field.focus(); }
+            activated => {
+                if (!root.preset-dialog-visible && !root.preset-delete-visible) {
+                    root.sidebar-visible = true;
+                    search-field.focus();
+                }
+            }
+        }
+        KeyBinding {
+            keys: @keys(Control + B);
+            activated => {
+                if (!root.preset-dialog-visible && !root.preset-delete-visible) {
+                    root.toggle-sidebar();
+                }
+            }
         }
         KeyBinding {
             keys: @keys(Control + Return);
@@ -1469,6 +1513,7 @@ export component MainWindow inherits Window {
         capture-key-pressed(event) => {
             if (!search-field.has-focus
                 && !root.preset-dialog-visible
+                && !root.preset-delete-visible
                 && !event.modifiers.control
                 && !event.modifiers.meta
                 && event.text != ""
@@ -1488,6 +1533,7 @@ export component MainWindow inherits Window {
                 && event.text != Key.PageUp
                 && event.text != Key.PageDown
                 && event.text != Key.Insert) {
+                root.sidebar-visible = true;
                 search-field.text = search-field.text + event.text;
                 search-field.focus();
                 search-field.set-selection-offsets(1000000, 1000000);
@@ -1687,36 +1733,49 @@ export component MainWindow inherits Window {
                 vertical-stretch: 1;
 
                 // ---------------------------------------------------- Sidebar
-                Rectangle {
-                    width: root.narrow ? Theme.sidebar-width-narrow : Theme.sidebar-width;
+                sidebar := Rectangle {
+                    width: root.sidebar-visible
+                        ? Math.clamp(root.sidebar-width, Theme.sidebar-min-width, root.sidebar-max-width)
+                        : Theme.sidebar-collapsed-width;
                     background: Theme.panel;
+                    clip: true;
 
                     VerticalLayout {
-                        padding-left: Theme.space-md;
-                        padding-right: Theme.space-md;
+                        padding-left: root.sidebar-visible ? Theme.space-md : Theme.space-xs;
+                        padding-right: root.sidebar-visible ? Theme.space-md : Theme.space-xs;
                         padding-top: Theme.space-lg;
                         padding-bottom: Theme.space-sm;
-                        spacing: Theme.space-md;
+                        spacing: root.sidebar-visible ? Theme.space-md : Theme.space-xs;
 
                         HorizontalLayout {
-                            padding-left: Theme.space-xs;
-                            padding-right: Theme.space-xs;
+                            height: Theme.control-height;
+                            padding-left: root.sidebar-visible ? Theme.space-xs : 0px;
+                            padding-right: root.sidebar-visible ? Theme.space-xs : 0px;
                             spacing: Theme.space-sm;
+                            alignment: root.sidebar-visible ? stretch : center;
 
-                            SectionTitle {
+                            if root.sidebar-visible : SectionTitle {
                                 text: @tr("Windows");
                             }
-                            Text {
+                            if root.sidebar-visible : Text {
                                 horizontal-stretch: 1;
                                 text: "\{root.windows.length}";
                                 color: Theme.text-faint;
                                 font-size: Theme.font-sm;
                                 vertical-alignment: center;
                             }
+                            sidebar-toggle := ActionButton {
+                                text: root.sidebar-visible
+                                    ? @tr("Collapse sidebar") : @tr("Expand sidebar");
+                                icon: root.sidebar-visible
+                                    ? @image-url("icons/chevron-left.svg") : @image-url("icons/chevron-right.svg");
+                                clicked => { root.toggle-sidebar(); }
+                            }
                         }
 
                         Rectangle {
-                            height: Theme.control-height;
+                            visible: root.sidebar-visible;
+                            height: root.sidebar-visible ? Theme.control-height : 0px;
                             border-radius: Theme.radius-md;
                             background: Theme.surface;
                             border-width: Theme.hairline;
@@ -1790,7 +1849,7 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        SystemRow {
+                        if root.sidebar-visible : SystemRow {
                             selected: root.system-selected;
                             effect-enabled: root.system-enabled;
                             active: root.system-active;
@@ -1799,7 +1858,7 @@ export component MainWindow inherits Window {
                             toggled => { root.toggle-system(); }
                         }
 
-                        Rectangle {
+                        if root.sidebar-visible : Rectangle {
                             height: Theme.hairline;
                             background: Theme.border;
                         }
@@ -1815,12 +1874,13 @@ export component MainWindow inherits Window {
 
                                 for entry in root.windows : SidebarRow {
                                     entry: entry;
-                                    compact: root.narrow;
+                                    compact: sidebar.width < Theme.sidebar-width;
+                                    icon-only: !root.sidebar-visible;
                                     clicked => { root.select-window(entry.address); }
                                 }
                             }
 
-                            if root.windows.length == 0 : Text {
+                            if root.sidebar-visible && root.windows.length == 0 : Text {
                                 x: Theme.space-md;
                                 y: Theme.space-lg;
                                 width: parent.width - Theme.space-md * 2;
@@ -1836,12 +1896,61 @@ export component MainWindow inherits Window {
                         }
                     }
 
+                }
+
+                if root.sidebar-visible : Rectangle {
+                    width: Theme.sidebar-divider-width;
+                    background: divider-touch.has-hover || divider-touch.pressed || divider-focus.has-focus
+                        ? Theme.surface-hover : Theme.panel;
+                    accessible-role: slider;
+                    accessible-label: @tr("Sidebar width");
+                    accessible-value: "\{sidebar.width / 1px}";
+                    accessible-value-minimum: Theme.sidebar-min-width / 1px;
+                    accessible-value-maximum: root.sidebar-max-width / 1px;
+                    accessible-value-step: Theme.space-lg / 1px;
+
                     Rectangle {
-                        x: parent.width - Theme.hairline;
-                        y: 0px;
+                        x: (parent.width - Theme.hairline) / 2;
                         width: Theme.hairline;
                         height: parent.height;
-                        background: Theme.border;
+                        background: divider-focus.has-focus ? Theme.focus : Theme.border-strong;
+                    }
+
+                    divider-focus := FocusScope {
+                        width: parent.width;
+                        height: parent.height;
+                        focus-on-click: false;
+                        key-pressed(event) => {
+                            if (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+                                root.sidebar-width = Math.clamp(sidebar.width
+                                    + (event.text == Key.LeftArrow ? -Theme.space-lg : Theme.space-lg),
+                                    Theme.sidebar-min-width, root.sidebar-max-width);
+                                return accept;
+                            }
+                            if (event.text == Key.Home || event.text == Key.End) {
+                                root.sidebar-width = event.text == Key.Home
+                                    ? Theme.sidebar-min-width : root.sidebar-max-width;
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+
+                    divider-touch := TouchArea {
+                        property <length> grab-x;
+                        mouse-cursor: ew-resize;
+                        pointer-event(event) => {
+                            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                                self.grab-x = self.mouse-x;
+                                divider-focus.focus();
+                            }
+                        }
+                        moved => {
+                            if (self.pressed) {
+                                root.sidebar-width = Math.clamp(sidebar.width + self.mouse-x - self.grab-x,
+                                    Theme.sidebar-min-width, root.sidebar-max-width);
+                            }
+                        }
                     }
                 }
 
