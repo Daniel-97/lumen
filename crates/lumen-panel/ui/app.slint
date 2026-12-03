@@ -1070,6 +1070,7 @@ export component MainWindow inherits Window {
         }
     }
     title: @tr("Lumen — window filters");
+    icon: @image-url("icons/lumen.png");
     preferred-width: 840px;
     preferred-height: 660px;
     min-width: 840px;
@@ -1377,11 +1378,10 @@ export component MainWindow inherits Window {
                             spacing: Theme.space-sm;
                             alignment: root.sidebar-visible ? stretch : center;
 
-                            if root.sidebar-visible : Rectangle {
+                            if root.sidebar-visible : Image {
                                 width: 26px; height: 26px;
-                                border-radius: Theme.radius-pill;
-                                background: Theme.accent;
-                                Rectangle { width: 10px; height: 10px; x: 8px; y: 8px; border-radius: Theme.radius-pill; background: Theme.text-on-accent; }
+                                source: @image-url("icons/lumen.png");
+                                image-fit: contain;
                             }
                             if root.sidebar-visible : Text {
                                 horizontal-stretch: 1; text: "Lumen"; color: Theme.text;

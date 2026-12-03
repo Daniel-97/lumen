@@ -6,6 +6,10 @@ Lumen makes your screen easier on the eyes. It dims displays, warms the
 colors at night, and can apply a visual filter to a single window or to the
 whole desktop — with a short trial before any change is kept.
 
+| Reading preset on a PDF | Custom adjustments for a text editor |
+|:---:|:---:|
+| [![Lumen in light mode with the Reading preset applied to Field guide.pdf](docs/screenshots/panel-light.png)](docs/screenshots/panel-light.png) | [![Lumen in dark mode with brightness set to 85% and warmth to +0.20 for Meeting notes.txt](docs/screenshots/panel-dark.png)](docs/screenshots/panel-dark.png) |
+
 ## What it does
 
 - **Brightness** — lowers the backlight where the hardware allows it, and
