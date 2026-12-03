@@ -108,6 +108,27 @@ Con l'adapter Hyprland il pannello:
   comportamento dei preset, trial e scorciatoie. Il riquadro si chiude con Esc
   e restituisce il focus al pulsante Aiuto; Tab resta nel riquadro.
 
+## Tray
+
+In **Impostazioni**, **Mostra icona nella tray** salva un autostart XDG in
+`$XDG_CONFIG_HOME/autostart/lumen-tray.desktop` e avvia subito
+`lumen-panel --tray`. Disattivarlo rimuove la voce e chiude l’icona; nessuna
+delle due azioni cambia i filtri. Il processo residente non apre Slint e resta
+vivo finché la preferenza esiste.
+
+La tray è un StatusNotifierItem: serve un host compatibile (KDE Plasma e molti
+pannelli; su GNOME l’estensione AppIndicator; su Waybar il modulo `tray`). Il
+clic principale e la prima voce del menu aprono o richiamano il pannello. Il
+menu mostra lo stato del filtro di sistema e una sola azione rapida:
+**Sospendi filtro di sistema** oppure **Riattiva filtro di sistema…**, che
+richiama il pannello e avvia il normale trial di 6 secondi. Durante una prova
+mostra solo **Apri Lumen per gestire la prova**. Senza un preset globale
+configurato non offre interruttori.
+
+Il menu viene aggiornato ogni 2 secondi, così anche gli host che non inviano
+`AboutToShow` riflettono lo stato reale. Un secondo `--tray` esce subito grazie
+al lock `$XDG_RUNTIME_DIR/lumen/tray.lock`.
+
 ## Lingua
 
 Il selettore in **Impostazioni** permette di scegliere **Lingua di sistema**,
@@ -151,7 +172,7 @@ In alternativa, compila con `cargo build --release -p lumen-panel` e usa il
 percorso del binario.
 
 Una seconda invocazione non apre una nuova finestra: invia un comando
-all’istanza già attiva (socket `$XDG_RUNTIME_DIR/lumen-panel.sock`). Su
+all’istanza già attiva (socket `$XDG_RUNTIME_DIR/lumen/panel.sock`). Su
 Wayland il focus della finestra esistente dipende dal compositor; nella
 maggior parte dei casi viene rialzata, ma non è garantito come in un toolkit
 nativo.

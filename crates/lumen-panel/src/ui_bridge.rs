@@ -57,6 +57,18 @@ pub fn bind(
     let _ = slint::select_bundled_translation(language.code());
     sync_ui(ui, &state, &mut icons.borrow_mut());
     let weak = ui.as_weak();
+    ui.set_tray_enabled(crate::tray::enabled());
+    ui.on_tray_changed({
+        let weak = weak.clone();
+        move |enabled| {
+            if let Some(ui) = weak.upgrade() {
+                if let Err(err) = crate::tray::set_enabled(enabled) {
+                    ui.set_error(err.to_string().into());
+                }
+                ui.set_tray_enabled(crate::tray::enabled());
+            }
+        }
+    });
     let (actions, inbox) = mpsc::sync_channel::<Action>(128);
     let (snapshots, updates) = mpsc::sync_channel::<PanelState>(1);
     let mut snapshot = Some(state.clone());
@@ -79,6 +91,9 @@ pub fn bind(
                     dirty = true;
                 }
                 dirty |= state.tick();
+                crate::instance::report_trial(
+                    state.pending().is_some() || state.trial_restart_pending(),
+                );
                 if dirty {
                     match snapshots.try_send(state.clone()) {
                         Ok(()) => dirty = false,
@@ -227,11 +242,12 @@ pub fn bind(
             let Some(ui) = weak_timer.upgrade() else {
                 return;
             };
-            if let Some(request) = show_requested.try_iter().last() {
-                queue_action(&weak_timer, &actions, move |state| {
-                    state.activate_target(request.target.as_deref())
-                });
+            if let Ok(request) = show_requested.try_recv() {
                 let _ = ui.show();
+                ui.set_help_visible(false);
+                queue_action(&weak_timer, &actions, move |state| {
+                    state.show_request(&request)
+                });
                 reveal = true;
             }
 

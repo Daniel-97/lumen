@@ -1012,6 +1012,43 @@ impl PanelState {
             return;
         }
 
+        self.start_system_resume_trial();
+    }
+
+    /// Unlike the toggle shortcut, repeated tray activations must never turn
+    /// the effect off or replace a trial already being edited.
+    pub fn resume_from_tray(&mut self) {
+        if self.pending.is_some()
+            || self.trial_restart_pending
+            || self.preset_dialog_open
+            || self.preset_delete_visible()
+        {
+            return;
+        }
+        self.select_system();
+        match self.backend.system_state() {
+            Ok(state) if !state.active && !state.preset.is_empty() => {
+                self.start_system_resume_trial()
+            }
+            Ok(_) => {}
+            Err(err) => self.set_error("Could not read system filter state", err),
+        }
+    }
+
+    /// Applies an activation request from the tray or a launcher.
+    ///
+    /// Focusing is best-effort: a freshly launched panel may not be mapped yet,
+    /// and that must not cancel the requested target or trial.
+    pub fn show_request(&mut self, request: &crate::instance::ShowRequest) {
+        let _ = self.backend.focus_panel();
+        if request.resume_system {
+            self.resume_from_tray();
+        } else {
+            self.activate_target(request.target.as_deref());
+        }
+    }
+
+    fn start_system_resume_trial(&mut self) {
         match self.backend.set_system_enabled(true, TRIAL_SECONDS) {
             Ok(()) => {
                 self.cancel_window_trial();

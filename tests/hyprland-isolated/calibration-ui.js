@@ -17,7 +17,7 @@ function visit(node) {
         const rect = node.get_component_iface().get_extents(Atspi.CoordType.WINDOW);
         print(`bounds: ${JSON.stringify([rect.x, rect.y, rect.width, rect.height])}`);
     }
-    if (!bounds && matches && node.get_role() === Atspi.Role.PUSH_BUTTON) {
+    if (!bounds && matches && (node.get_role() === Atspi.Role.PUSH_BUTTON || node.get_role() === Atspi.Role.CHECK_BOX)) {
         const action = node.get_action_iface();
         if (action && action.do_action(0)) print('Selected system');
     }

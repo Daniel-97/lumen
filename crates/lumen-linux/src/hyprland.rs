@@ -155,6 +155,22 @@ impl HyprlandController {
         parse_focus_history(&raw)
     }
 
+    /// Bring the management window to the foreground after explicit activation.
+    pub fn focus_lumen_panel(&self) -> Result<(), CoreError> {
+        let reply = run_hyprctl(&[
+            "dispatch",
+            "hl.dsp.focus({ window = hl.get_window(\"class:lumen-panel\") })",
+        ])?;
+        if reply.trim() == "ok" {
+            Ok(())
+        } else {
+            Err(CoreError::BackendFailure {
+                backend: "hyprland",
+                detail: reply,
+            })
+        }
+    }
+
     /// Returns the currently focused window, if any.
     pub fn active_window(&self) -> Result<Option<HyprlandWindow>, CoreError> {
         let raw = run_hyprctl(&["-j", "activewindow"])?;

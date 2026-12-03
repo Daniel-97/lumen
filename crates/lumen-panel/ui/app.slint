@@ -1,4 +1,4 @@
-import { ComboBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
+import { CheckBox, ComboBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Swatch, Theme } from "theme.slint";
 
 export struct WindowRow {
@@ -1134,7 +1134,7 @@ export component MainWindow inherits Window {
     in property <string> system-calibration;
     in property <string> calibration-warning;
     property <bool> calibration-open: false;
-    property <bool> help-visible: false;
+    in-out property <bool> help-visible: false;
     property <string> window-view-description: (root.only-filtered
         ? @tr("Only windows with their own filter") : @tr("All windows"))
         + (root.search != "" ? "\n" + @tr("Search") + ": " + root.search : "");
@@ -1180,6 +1180,8 @@ export component MainWindow inherits Window {
 
     property <bool> narrow: root.width < Theme.breakpoint-narrow;
     property <bool> settings-open: false;
+    in-out property <bool> tray-enabled;
+    callback tray-changed(bool);
     property <bool> sidebar-visible: true;
     property <length> sidebar-width: Theme.sidebar-width;
     property <length> sidebar-max-width: Math.max(Theme.sidebar-min-width,
@@ -1591,6 +1593,11 @@ export component MainWindow inherits Window {
                         }
                         if root.settings-open && root.sidebar-visible : VerticalLayout {
                             spacing: Theme.space-xs;
+                            CheckBox {
+                                text: @tr("Show tray icon");
+                                checked <=> root.tray-enabled;
+                                toggled => { root.tray-changed(self.checked); }
+                            }
                             ActionButton {
                                 text: root.theme-index == 1 ? @tr("Theme: Light")
                                     : (root.theme-index == 2 ? @tr("Theme: Dark") : @tr("Theme: Auto"));

@@ -50,6 +50,7 @@ universale per elencare e filtrare le finestre di tutti i compositor.
 | `crates/lumen-panel/ui/app.slint` | layout, componenti, stati e callback |
 | `crates/lumen-panel/src/controller.rs` | stato, trial, chiamate al backend |
 | `crates/lumen-panel/src/ui_bridge.rs` | mapping stato Rust ↔ proprietà/modelli Slint |
+| `crates/lumen-panel/src/tray.rs` | icona StatusNotifierItem, autostart e azioni rapide |
 | `crates/lumen-panel/build.rs` | compila `ui/app.slint` in Rust |
 
 Non serve CSS: Slint è già dichiarativo e supporta layout, colori, bordi,
@@ -186,6 +187,17 @@ layout. Il pulsante in **Impostazioni** alterna **Auto / Chiaro / Scuro**:
 `Palette.color-scheme` mantiene i widget standard coerenti; i token leggono
 la palette nativa risolta anche in Auto, seguendo gli aggiornamenti di sistema.
 Anteprime dei filtri e gradienti dei controlli mantengono i loro colori.
+
+La tray è opzionale e vive fuori dalla finestra: `tray.rs` espone un
+StatusNotifierItem, non un secondo pannello. In **Impostazioni** la casella
+`tray-enabled` usa `tray-changed(bool)`; la preferenza è la presenza di
+`$XDG_CONFIG_HOME/autostart/lumen-tray.desktop`, quindi attivarla avvia subito
+il processo residente e disattivarla lo chiude senza toccare i filtri. Il menu
+apre il pannello e mostra lo stato del sistema con una sola azione rapida:
+sospensione immediata, oppure ripresa tramite `--resume-system-trial`, che
+richiama il pannello e riusa il trial di 6 secondi. Durante una prova l’unica
+voce è **Apri Lumen per gestire la prova**; senza preset globale non compare
+alcun interruttore. Il processo si chiude da solo quando l’autostart sparisce.
 
 Il selettore **Tutte / Con filtro**, dopo **Tutto il sistema** e subito sopra
 l'elenco delle finestre, usa

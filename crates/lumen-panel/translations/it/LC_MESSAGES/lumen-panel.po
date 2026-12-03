@@ -503,3 +503,27 @@ msgstr "Finestre con filtro proprio: {}"
 
 msgid "Custom adjustments"
 msgstr "Regolazioni personalizzate"
+
+msgid "Show tray icon"
+msgstr "Mostra icona nella tray"
+
+msgid "Open Lumen"
+msgstr "Apri Lumen"
+
+msgid "Trial in progress"
+msgstr "Prova in corso"
+
+msgid "No system filter configured"
+msgstr "Nessun filtro di sistema configurato"
+
+msgid "System filter: {0}"
+msgstr "Filtro di sistema: {0}"
+
+msgid "System filter: {0} (paused)"
+msgstr "Filtro di sistema: {0} (sospeso)"
+
+msgid "Open Lumen to manage trial"
+msgstr "Apri Lumen per gestire la prova"
+
+msgid "Resume system filter…"
+msgstr "Riattiva filtro di sistema…"

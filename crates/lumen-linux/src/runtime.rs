@@ -49,7 +49,7 @@ pub fn lock_file(path: &std::path::Path) -> io::Result<File> {
         .mode(0o600)
         .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
         .open(path)?;
-    file.try_lock().map_err(io::Error::other)?;
+    file.try_lock()?;
     Ok(file)
 }
 

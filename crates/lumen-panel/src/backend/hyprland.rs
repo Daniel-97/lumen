@@ -20,6 +20,9 @@ impl HyprlandBackend {
 }
 
 impl FilterBackend for HyprlandBackend {
+    fn focus_panel(&self) -> Result<(), CoreError> {
+        self.controller.focus_lumen_panel()
+    }
     fn activation_target(&self) -> Result<Option<WindowEntry>, CoreError> {
         let active = self.controller.active_window()?;
         if active

@@ -3,6 +3,7 @@ import os
 import re
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -866,6 +867,66 @@ void main() { fragColor = texture(tex, v_texcoord); }
     key("Return")
     wait_until(lambda: "Fixture 31 ·" in accessibility(), panel)
     print("A full 32-preset library remains reachable without changing the Custom section position.", flush=True)
+
+    # ------------------------------------------------------- Optional tray
+    autostart = home / ".config/autostart/lumen-tray.desktop"
+    autostart.unlink(missing_ok=True)
+    open_settings()
+    wait_until(lambda: "check box: Show tray icon" in accessibility(), panel)
+
+    def tray_processes():
+        found = subprocess.run(["pgrep", "-f", "lumen-panel --tray"],
+                               capture_output=True, text=True, timeout=3)
+        return found.stdout.split()
+
+    # The preference is the autostart entry, so the checkbox both writes it and
+    # starts the resident icon immediately.
+    wait_until(lambda: "Selected system" in accessibility("Show tray icon"), panel)
+    wait_until(autostart.is_file, panel)
+    entry = autostart.read_text()
+    assert "Exec=\"" in entry and entry.count("--tray") == 1 and "\nHidden" not in entry, entry
+    wait_until(tray_processes, panel)
+    # A second resident process must exit at once instead of fighting the first.
+    time.sleep(0.5)
+    subprocess.run([repo / "target/debug/lumen-panel", "--tray"], env=env,
+                   check=True, timeout=5)
+
+    wait_until(lambda: "Selected system" in accessibility("Show tray icon"), panel)
+    wait_until(lambda: not autostart.exists(), panel)
+    wait_until(lambda: not tray_processes(), panel, seconds=8)
+    print("Tray preference writes a quoted autostart entry, starts one icon and stops it when disabled.", flush=True)
+
+    # Resume reuses the panel's normal trial, and the panel reports it over the
+    # same socket the tray queries. Start without a pending preset trial:
+    # activation must never replace one.
+    panel.terminate()
+    panel.wait(5)
+    panel = start("panel-tray-resume", [repo / "target/debug/lumen-panel"],
+                  {"LUMEN_HYPRLAND_PLUGIN": str(plugin), "WINIT_UNIX_BACKEND": "wayland"})
+    wait_until(panel_window, panel)
+    fit_panel()
+    system("set", "night", "0")
+    system("off")
+    assert status()[:3] == (0, 1, "night"), status()
+    subprocess.run([repo / "target/debug/lumen-panel", "--resume-system-trial"], env=env,
+                   check=True, timeout=5)
+    trial = wait_until(lambda: current if (current := status())[:3] == (1, 0, "night") else None, panel)
+    assert 5000 <= trial[4] <= 6000, trial
+
+    def panel_trial_reported():
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(1)
+            client.connect(str(runtime / "lumen/panel.sock"))
+            client.sendall(b"trial?")
+            client.shutdown(socket.SHUT_WR)
+            return client.recv(1) == b"\x01"
+
+    wait_until(panel_trial_reported, panel)
+    system("revert")
+    wait_until(lambda: status()[:3] == (0, 1, "night"), panel)
+    wait_until(lambda: not panel_trial_reported(), panel)
+    system("clear")
+    print("Tray resume opens a six-second system trial and the panel reports pending trials.", flush=True)
 
     # ------------------------------------------------ Direct-scanout blocker
     panel.terminate()

@@ -108,6 +108,11 @@ pub struct CalibrationValues {
 /// Identifiers are opaque. Parameters use the domain ranges and two-decimal
 /// precision. Trial expiry and rollback are owned by the backend, not the UI.
 pub trait FilterBackend: Send + Sync {
+    /// Brings the panel window forward after an explicit activation request.
+    /// Adapters without window control keep the default no-op.
+    fn focus_panel(&self) -> Result<(), CoreError> {
+        Ok(())
+    }
     /// Window to edit when opening the panel. None preserves the current target.
     /// Adapters may use focus history when a desktop launcher owns the focus.
     fn activation_target(&self) -> Result<Option<WindowEntry>, CoreError> {

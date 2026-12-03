@@ -32,6 +32,26 @@ stuck.
 - `lumen-panel` — a graphical panel to pick a window, preview and adjust
   filters, with mouse or keyboard.
 
+### Optional tray icon
+
+Lumen can keep a StatusNotifierItem in the desktop tray. A click on the icon
+opens the panel; the menu shows the system filter state and one shortcut to
+pause it or to resume it with the usual six-second trial. The icon never
+becomes a second panel.
+
+Enable **Show tray icon** in Settings. Lumen writes
+`~/.config/autostart/lumen-tray.desktop` and starts the resident icon at once;
+disabling removes the entry and stops the icon. Neither action changes filters.
+
+A StatusNotifierItem host is required: KDE Plasma and most panels provide one,
+GNOME needs the AppIndicator extension, and Waybar needs its `tray` module.
+Without a host Lumen works normally.
+
+```bash
+lumen-panel --tray                 # run the resident icon directly
+lumen-panel --resume-system-trial  # open the panel and start the system trial
+```
+
 ## Modularity
 
 Lumen is built as independent layers:

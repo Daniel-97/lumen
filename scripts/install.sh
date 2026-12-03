@@ -29,6 +29,7 @@ if (( DO_UNINSTALL )); then
     systemctl --user disable --now "$SERVICE" 2>/dev/null || true
     systemctl --user daemon-reload 2>/dev/null || true
     rm -f "$UNIT" "$BIN_DIR/lumen-cli" "$BIN_DIR/lumen-panel"
+    rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/lumen-tray.desktop"
     echo "Removed binaries and $SERVICE"
     exit 0
 fi

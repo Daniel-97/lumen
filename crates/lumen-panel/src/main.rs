@@ -9,6 +9,7 @@ mod instance;
 mod paths;
 mod presets;
 mod preview;
+mod tray;
 mod ui_bridge;
 
 #[allow(
@@ -31,6 +32,9 @@ use std::sync::mpsc;
 
 fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|arg| arg == "--tray") {
+        return tray::run().map_err(|e| slint::PlatformError::Other(e.to_string()));
+    }
     if args.iter().any(|arg| arg == "--system-off") {
         return run_system_flag(false);
     }
@@ -48,7 +52,12 @@ fn main() -> Result<(), slint::PlatformError> {
         .flatten()
         .map(|window| window.address);
     let request = instance::ShowRequest {
-        target: initial_active.clone(),
+        target: if args.iter().any(|arg| arg == "--manage-trial") {
+            None
+        } else {
+            initial_active.clone()
+        },
+        resume_system: args.iter().any(|arg| arg == "--resume-system-trial"),
     };
     if instance::notify_existing(&request) {
         return Ok(());
@@ -70,6 +79,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut state = controller::PanelState::new(backend, initial_active);
 
     let (show_sender, show_requested) = mpsc::channel();
+    if request.resume_system {
+        let _ = show_sender.send(request);
+    }
     if let Err(err) = instance::start_listener(show_sender) {
         state.note_error("Single-instance socket", err);
     }
