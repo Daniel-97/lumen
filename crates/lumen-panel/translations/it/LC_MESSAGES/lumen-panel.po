@@ -142,8 +142,8 @@ msgstr "Scegli una finestra o Tutto il sistema, poi un preset. Muovendo uno slid
 msgid "Changes use a 6s trial. Keep confirms; Cancel restores the previous state. Custom edits restart the trial 1.5s after the last change."
 msgstr "Le modifiche avviano una prova di 6s. Tieni conferma; Annulla ripristina lo stato precedente. Le regolazioni personalizzate riavviano la prova 1,5s dopo l'ultima modifica."
 
-msgid "Ctrl+F: search · Esc: clear search\nCtrl+B: collapse sidebar · Ctrl+R: refresh\n↑/↓: choose window · ←/→: adjust a slider or divider\nCtrl+Enter: apply · F1: help"
-msgstr "Ctrl+F: ricerca · Esc: cancella la ricerca\nCtrl+B: comprimi la barra laterale · Ctrl+R: aggiorna\n↑/↓: scegli finestra · ←/→: regola slider o separatore\nCtrl+Invio: applica · F1: aiuto"
+msgid "Ctrl+F: search · Esc: clear search\nCtrl+B: collapse sidebar · Ctrl+R: refresh\n↑/↓: choose window · ←/→: adjust a slider or divider\nCtrl+Enter: apply · F6: focus trial controls · F1: help"
+msgstr "Ctrl+F: ricerca · Esc: cancella la ricerca\nCtrl+B: comprimi la barra laterale · Ctrl+R: aggiorna\n↑/↓: scegli finestra · ←/→: regola slider o separatore\nCtrl+Invio: applica · F6: comandi della prova · F1: aiuto"
 
 msgid "Light"
 msgstr "Chiaro"
@@ -488,3 +488,18 @@ msgid "Delete"
 msgstr "Elimina"
 msgid "Lumen is busy. Please retry."
 msgstr "Lumen è occupato. Riprova."
+
+msgid "Global"
+msgstr "Globale"
+
+msgid "No filter applied"
+msgstr "Nessun filtro applicato"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Windows with own filters: {}"
+msgstr "Finestre con filtro proprio: {}"
+
+msgid "Custom adjustments"
+msgstr "Regolazioni personalizzate"

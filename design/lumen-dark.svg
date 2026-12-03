@@ -1,0 +1,193 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="660" viewBox="0 0 840 660"><defs><linearGradient id="warm"><stop stop-color="#7998CF"/><stop offset=".5" stop-color="#B9BBC2"/><stop offset="1" stop-color="#E5A464"/></linearGradient></defs>
+<rect x="0" y="0" width="840" height="660" rx="0" fill="#191B21"/>
+<rect x="0" y="0" width="235" height="660" rx="0" fill="#121419"/>
+<path d="M235 0L235 660" stroke="#2C3039" stroke-width="1" fill="none"/>
+<circle cx="27" cy="29" r="13" fill="#8796F2"/>
+<circle cx="27" cy="29" r="5" fill="#141728"/>
+<text x="49" y="35" font-family="Inter, DejaVu Sans, sans-serif" font-size="18" font-weight="600" fill="#E9EBF0" text-anchor="start">Lumen</text>
+<rect x="200" y="22" width="16" height="14" rx="3" fill="none" stroke="#949BAB"/>
+<path d="M206 22L206 36" stroke="#949BAB" stroke-width="1" fill="none"/>
+<rect x="14" y="59" width="207" height="32" rx="7" fill="#191B21" stroke="#2C3039"/>
+<text x="26" y="79" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#949BAB" text-anchor="start">⌕  Search windows...</text>
+<text x="15" y="115" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="600" fill="#949BAB" text-anchor="start">GLOBAL</text>
+<rect x="14" y="125" width="207" height="47" rx="7" fill="#191B21" stroke="#2C3039"/>
+<rect x="26" y="137" width="20" height="14" rx="2" fill="none" stroke="#949BAB"/>
+<path d="M36 151L36 156" stroke="#949BAB" stroke-width="1" fill="none"/>
+<path d="M30 156L42 156" stroke="#949BAB" stroke-width="1" fill="none"/>
+<text x="57" y="144" font-family="Inter, DejaVu Sans, sans-serif" font-size="12" font-weight="600" fill="#E9EBF0" text-anchor="start">Whole system</text>
+<text x="57" y="159" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="400" fill="#949BAB" text-anchor="start">No filter applied</text>
+<text x="15" y="201" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="600" fill="#949BAB" text-anchor="start">WINDOWS</text>
+<text x="219" y="201" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="400" fill="#949BAB" text-anchor="end">9</text>
+<rect x="14" y="211" width="207" height="28" rx="6" fill="#323642"/>
+<rect x="16" y="213" width="101" height="24" rx="5" fill="#191B21"/>
+<text x="66" y="229" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="600" fill="#E9EBF0" text-anchor="middle">All</text>
+<text x="169" y="229" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#949BAB" text-anchor="middle">Active (2)</text>
+<rect x="10" y="250" width="215" height="39" rx="7" fill="#292F4B"/>
+<rect x="10" y="257" width="3" height="25" rx="1" fill="#8796F2"/>
+<rect x="23" y="258" width="23" height="23" rx="5" fill="#91B75D"/>
+<text x="34.5" y="274" font-family="Inter, DejaVu Sans, sans-serif" font-size="13" font-weight="400" fill="#FFFFFF" text-anchor="middle">↗</text>
+<text x="55" y="266" font-family="Inter, DejaVu Sans, sans-serif" font-size="10.5" font-weight="600" fill="#E9EBF0" text-anchor="start">Portfolio Performance</text>
+<text x="55" y="280" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="400" fill="#949BAB" text-anchor="start">Desktop 6 · Reading</text>
+<circle cx="211" cy="269" r="3.5" fill="#59BD98"/>
+<rect x="23" y="297" width="23" height="23" rx="5" fill="#263550"/>
+<text x="34.5" y="313" font-family="Inter, DejaVu Sans, sans-serif" font-size="13" font-weight="400" fill="#FFFFFF" text-anchor="middle">›_</text>
+<text x="55" y="305" font-family="Inter, DejaVu Sans, sans-serif" font-size="10.5" font-weight="400" fill="#E9EBF0" text-anchor="start">Carica batteria…</text>
+<text x="55" y="319" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="400" fill="#949BAB" text-anchor="start">Ghostty · Desktop 3</text>
+<rect x="23" y="336" width="23" height="23" rx="5" fill="#263550"/>
+<text x="34.5" y="352" font-family="Inter, DejaVu Sans, sans-serif" font-size="13" font-weight="400" fill="#FFFFFF" text-anchor="middle">›_</text>
+<text x="55" y="344" font-family="Inter, DejaVu Sans, sans-serif" font-size="10.5" font-weight="400" fill="#E9EBF0" text-anchor="start">Riprendere il punto…</text>
+<text x="55" y="358" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="400" fill="#949BAB" text-anchor="start">Ghostty · Desktop 2</text>
+<rect x="23" y="375" width="23" height="23" rx="5" fill="#263550"/>
+<text x="34.5" y="391" font-family="Inter, DejaVu Sans, sans-serif" font-size="13" font-weight="400" fill="#FFFFFF" text-anchor="middle">›_</text>
+<text x="55" y="383" font-family="Inter, DejaVu Sans, sans-serif" font-size="10.5" font-weight="400" fill="#E9EBF0" text-anchor="start">dan@fedora:~/Projects</text>
+<text x="55" y="397" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="400" fill="#949BAB" text-anchor="start">Ghostty · Desktop 2</text>
+<rect x="23" y="414" width="23" height="23" rx="5" fill="#263550"/>
+<text x="34.5" y="430" font-family="Inter, DejaVu Sans, sans-serif" font-size="13" font-weight="400" fill="#FFFFFF" text-anchor="middle">›_</text>
+<text x="55" y="422" font-family="Inter, DejaVu Sans, sans-serif" font-size="10.5" font-weight="400" fill="#E9EBF0" text-anchor="start">~/Projects/daniel-97</text>
+<text x="55" y="436" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="400" fill="#949BAB" text-anchor="start">Ghostty · Desktop 4</text>
+<rect x="23" y="453" width="23" height="23" rx="5" fill="#263550"/>
+<text x="34.5" y="469" font-family="Inter, DejaVu Sans, sans-serif" font-size="13" font-weight="400" fill="#FFFFFF" text-anchor="middle">›_</text>
+<text x="55" y="461" font-family="Inter, DejaVu Sans, sans-serif" font-size="10.5" font-weight="400" fill="#E9EBF0" text-anchor="start">…/Projects/daniel-97/com…</text>
+<text x="55" y="475" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="400" fill="#949BAB" text-anchor="start">Ghostty · Desktop 3</text>
+<rect x="23" y="492" width="23" height="23" rx="5" fill="#CB4E47"/>
+<text x="34.5" y="508" font-family="Inter, DejaVu Sans, sans-serif" font-size="13" font-weight="400" fill="#FFFFFF" text-anchor="middle">◉</text>
+<text x="55" y="500" font-family="Inter, DejaVu Sans, sans-serif" font-size="10.5" font-weight="400" fill="#E9EBF0" text-anchor="start">ChatGPT — Chromium</text>
+<text x="55" y="514" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="400" fill="#949BAB" text-anchor="start">Desktop 1 · Night</text>
+<circle cx="211" cy="503" r="3.5" fill="#59BD98"/>
+<rect x="23" y="531" width="23" height="23" rx="5" fill="#4C8EDB"/>
+<text x="34.5" y="547" font-family="Inter, DejaVu Sans, sans-serif" font-size="13" font-weight="400" fill="#FFFFFF" text-anchor="middle">▤</text>
+<text x="55" y="539" font-family="Inter, DejaVu Sans, sans-serif" font-size="10.5" font-weight="400" fill="#E9EBF0" text-anchor="start">movies</text>
+<text x="55" y="553" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="400" fill="#949BAB" text-anchor="start">Files · Desktop 5</text>
+<rect x="23" y="570" width="23" height="23" rx="5" fill="#4669DD"/>
+<text x="34.5" y="586" font-family="Inter, DejaVu Sans, sans-serif" font-size="13" font-weight="400" fill="#FFFFFF" text-anchor="middle">◌</text>
+<text x="55" y="578" font-family="Inter, DejaVu Sans, sans-serif" font-size="10.5" font-weight="400" fill="#E9EBF0" text-anchor="start">Signal</text>
+<text x="55" y="592" font-family="Inter, DejaVu Sans, sans-serif" font-size="10" font-weight="400" fill="#949BAB" text-anchor="start">Special desktop</text>
+<path d="M14 615L221 615" stroke="#2C3039" stroke-width="1" fill="none"/>
+<text x="20" y="641" font-family="Inter, DejaVu Sans, sans-serif" font-size="12" font-weight="400" fill="#949BAB" text-anchor="start">⚙  Settings</text>
+<text x="215" y="641" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#949BAB" text-anchor="end">Help</text>
+<rect x="262" y="28" width="37" height="37" rx="8" fill="#91B75D"/>
+<path d="M268 54L278 43L284 49L294 35" stroke="white" stroke-width="3" fill="none"/>
+<text x="312" y="42" font-family="Inter, DejaVu Sans, sans-serif" font-size="18" font-weight="600" fill="#E9EBF0" text-anchor="start">Portfolio Performance</text>
+<text x="313" y="60" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#949BAB" text-anchor="start">Desktop 6 · Window filter</text>
+<rect x="768" y="32" width="42" height="24" rx="12" fill="#8796F2"/>
+<circle cx="798" cy="44" r="9" fill="#FFFFFF"/>
+<rect x="261" y="83" width="550" height="36" rx="6" fill="#23262E"/>
+<circle cx="276" cy="101" r="3.5" fill="#59BD98"/>
+<text x="288" y="105" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#E9EBF0" text-anchor="start">Reading filter active</text>
+<text x="795" y="105" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#8796F2" text-anchor="end">Remove filter</text>
+<text x="262" y="148" font-family="Inter, DejaVu Sans, sans-serif" font-size="14" font-weight="600" fill="#E9EBF0" text-anchor="start">Presets</text>
+<text x="706" y="148" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="600" fill="#8796F2" text-anchor="start">Built-in</text>
+<text x="810" y="148" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#949BAB" text-anchor="end">My presets (1)</text>
+<path d="M705 154L744 154" stroke="#8796F2" stroke-width="2" fill="none"/>
+<rect x="262" y="162" width="132" height="76" rx="7" fill="#191B21" stroke="#2C3039"/>
+<rect x="269" y="169" width="118" height="43" rx="4" fill="#EBE9E2"/>
+<text x="278" y="191" font-family="Inter, DejaVu Sans, sans-serif" font-size="19" font-weight="600" fill="#585950" text-anchor="start">Aa</text>
+<rect x="310" y="177" width="68" height="2.4" rx="1" fill="#585950"/>
+<rect x="310" y="184" width="57" height="2.4" rx="1" fill="#585950"/>
+<rect x="310" y="191" width="65" height="2.4" rx="1" fill="#585950"/>
+<rect x="310" y="198" width="41" height="2.4" rx="1" fill="#585950"/>
+<text x="328" y="228" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#E9EBF0" text-anchor="middle">Neutral</text>
+<rect x="401" y="162" width="132" height="76" rx="7" fill="#191B21" stroke="#2C3039"/>
+<rect x="408" y="169" width="118" height="43" rx="4" fill="#E4C39F"/>
+<text x="417" y="191" font-family="Inter, DejaVu Sans, sans-serif" font-size="19" font-weight="600" fill="#664D37" text-anchor="start">Aa</text>
+<rect x="449" y="177" width="68" height="2.4" rx="1" fill="#664D37"/>
+<rect x="449" y="184" width="57" height="2.4" rx="1" fill="#664D37"/>
+<rect x="449" y="191" width="65" height="2.4" rx="1" fill="#664D37"/>
+<rect x="449" y="198" width="41" height="2.4" rx="1" fill="#664D37"/>
+<text x="467" y="228" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#E9EBF0" text-anchor="middle">Night</text>
+<rect x="540" y="162" width="132" height="76" rx="7" fill="#191B21" stroke="#2C3039"/>
+<rect x="547" y="169" width="118" height="43" rx="4" fill="#383A40"/>
+<text x="556" y="191" font-family="Inter, DejaVu Sans, sans-serif" font-size="19" font-weight="600" fill="#A3A6AD" text-anchor="start">Aa</text>
+<rect x="588" y="177" width="68" height="2.4" rx="1" fill="#A3A6AD"/>
+<rect x="588" y="184" width="57" height="2.4" rx="1" fill="#A3A6AD"/>
+<rect x="588" y="191" width="65" height="2.4" rx="1" fill="#A3A6AD"/>
+<rect x="588" y="198" width="41" height="2.4" rx="1" fill="#A3A6AD"/>
+<text x="606" y="228" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#E9EBF0" text-anchor="middle">Ultra dark</text>
+<rect x="679" y="162" width="132" height="76" rx="7" fill="#292F4B" stroke="#8796F2"/>
+<rect x="686" y="169" width="118" height="43" rx="4" fill="#EEE0B9"/>
+<text x="695" y="191" font-family="Inter, DejaVu Sans, sans-serif" font-size="19" font-weight="600" fill="#675B40" text-anchor="start">Aa</text>
+<rect x="727" y="177" width="68" height="2.4" rx="1" fill="#675B40"/>
+<rect x="727" y="184" width="57" height="2.4" rx="1" fill="#675B40"/>
+<rect x="727" y="191" width="65" height="2.4" rx="1" fill="#675B40"/>
+<rect x="727" y="198" width="41" height="2.4" rx="1" fill="#675B40"/>
+<text x="745" y="228" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="600" fill="#8796F2" text-anchor="middle">Reading</text>
+<circle cx="797" cy="175" r="8" fill="#8796F2"/>
+<path d="M793 175l3 3 5 -6" stroke="#141728" stroke-width="1.5" fill="none"/>
+<rect x="262" y="245" width="132" height="76" rx="7" fill="#191B21" stroke="#2C3039"/>
+<rect x="269" y="252" width="118" height="43" rx="4" fill="#DDDFE3"/>
+<text x="278" y="274" font-family="Inter, DejaVu Sans, sans-serif" font-size="19" font-weight="600" fill="#626570" text-anchor="start">Aa</text>
+<rect x="310" y="260" width="68" height="2.4" rx="1" fill="#626570"/>
+<rect x="310" y="267" width="57" height="2.4" rx="1" fill="#626570"/>
+<rect x="310" y="274" width="65" height="2.4" rx="1" fill="#626570"/>
+<rect x="310" y="281" width="41" height="2.4" rx="1" fill="#626570"/>
+<text x="328" y="311" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#E9EBF0" text-anchor="middle">Lift shadows</text>
+<rect x="401" y="245" width="132" height="76" rx="7" fill="#191B21" stroke="#2C3039"/>
+<rect x="408" y="252" width="118" height="43" rx="4" fill="#171B26"/>
+<text x="417" y="274" font-family="Inter, DejaVu Sans, sans-serif" font-size="19" font-weight="600" fill="#D4D7E0" text-anchor="start">Aa</text>
+<rect x="449" y="260" width="68" height="2.4" rx="1" fill="#D4D7E0"/>
+<rect x="449" y="267" width="57" height="2.4" rx="1" fill="#D4D7E0"/>
+<rect x="449" y="274" width="65" height="2.4" rx="1" fill="#D4D7E0"/>
+<rect x="449" y="281" width="41" height="2.4" rx="1" fill="#D4D7E0"/>
+<text x="467" y="311" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#E9EBF0" text-anchor="middle">Invert colors</text>
+<rect x="540" y="245" width="132" height="76" rx="7" fill="#191B21" stroke="#2C3039"/>
+<rect x="547" y="252" width="118" height="43" rx="4" fill="#D2E0C3"/>
+<text x="556" y="274" font-family="Inter, DejaVu Sans, sans-serif" font-size="19" font-weight="600" fill="#45583A" text-anchor="start">Aa</text>
+<rect x="588" y="260" width="68" height="2.4" rx="1" fill="#45583A"/>
+<rect x="588" y="267" width="57" height="2.4" rx="1" fill="#45583A"/>
+<rect x="588" y="274" width="65" height="2.4" rx="1" fill="#45583A"/>
+<rect x="588" y="281" width="41" height="2.4" rx="1" fill="#45583A"/>
+<path d="M547 254.0h118" stroke="#526348" opacity=".23"/>
+<path d="M547 257.5h118" stroke="#526348" opacity=".23"/>
+<path d="M547 261.0h118" stroke="#526348" opacity=".23"/>
+<path d="M547 264.5h118" stroke="#526348" opacity=".23"/>
+<path d="M547 268.0h118" stroke="#526348" opacity=".23"/>
+<path d="M547 271.5h118" stroke="#526348" opacity=".23"/>
+<path d="M547 275.0h118" stroke="#526348" opacity=".23"/>
+<path d="M547 278.5h118" stroke="#526348" opacity=".23"/>
+<path d="M547 282.0h118" stroke="#526348" opacity=".23"/>
+<path d="M547 285.5h118" stroke="#526348" opacity=".23"/>
+<path d="M547 289.0h118" stroke="#526348" opacity=".23"/>
+<text x="606" y="311" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#E9EBF0" text-anchor="middle">CRT</text>
+<rect x="679" y="245" width="132" height="76" rx="7" fill="#191B21" stroke="#2C3039"/>
+<rect x="686" y="252" width="118" height="43" rx="4" fill="#F0E2E7"/>
+<text x="695" y="274" font-family="Inter, DejaVu Sans, sans-serif" font-size="19" font-weight="600" fill="#594450" text-anchor="start">Aa</text>
+<rect x="727" y="260" width="68" height="2.4" rx="1" fill="#594450"/>
+<rect x="727" y="267" width="57" height="2.4" rx="1" fill="#594450"/>
+<rect x="727" y="274" width="65" height="2.4" rx="1" fill="#594450"/>
+<rect x="727" y="281" width="41" height="2.4" rx="1" fill="#594450"/>
+<text x="745" y="311" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#E9EBF0" text-anchor="middle">Comic</text>
+<path d="M262 337L811 337" stroke="#2C3039" stroke-width="1" fill="none"/>
+<text x="262" y="365" font-family="Inter, DejaVu Sans, sans-serif" font-size="14" font-weight="600" fill="#E9EBF0" text-anchor="start">Adjustments</text>
+<text x="810" y="365" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#949BAB" text-anchor="end">Reset</text>
+<text x="263" y="395" font-family="Inter, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#949BAB" text-anchor="start">☼</text>
+<text x="286" y="394" font-family="Inter, DejaVu Sans, sans-serif" font-size="12" font-weight="400" fill="#E9EBF0" text-anchor="start">Brightness</text>
+<rect x="392" y="384" width="354" height="7" rx="3.5" fill="#323642"/>
+<rect x="392" y="384" width="169.92" height="7" rx="3.5" fill="#8796F2"/>
+<circle cx="561.92" cy="387.5" r="7.5" fill="#DCE0F7" stroke="#2C3039"/>
+<text x="810" y="394" font-family="Inter, DejaVu Sans, sans-serif" font-size="12" font-weight="400" fill="#E9EBF0" text-anchor="end">80%</text>
+<text x="263" y="435" font-family="Inter, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#949BAB" text-anchor="start">◐</text>
+<text x="286" y="434" font-family="Inter, DejaVu Sans, sans-serif" font-size="12" font-weight="400" fill="#E9EBF0" text-anchor="start">Warmth</text>
+<rect x="392" y="424" width="354" height="7" rx="3.5" fill="url(#warm)"/>
+<circle cx="611.48" cy="427.5" r="7.5" fill="#DCE0F7" stroke="#2C3039"/>
+<text x="810" y="434" font-family="Inter, DejaVu Sans, sans-serif" font-size="12" font-weight="400" fill="#E9EBF0" text-anchor="end">+15</text>
+<text x="263" y="475" font-family="Inter, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#949BAB" text-anchor="start">◑</text>
+<text x="286" y="474" font-family="Inter, DejaVu Sans, sans-serif" font-size="12" font-weight="400" fill="#E9EBF0" text-anchor="start">Contrast</text>
+<rect x="392" y="464" width="354" height="7" rx="3.5" fill="#323642"/>
+<rect x="392" y="464" width="177.0" height="7" rx="3.5" fill="#8796F2"/>
+<circle cx="569.0" cy="467.5" r="7.5" fill="#DCE0F7" stroke="#2C3039"/>
+<text x="810" y="474" font-family="Inter, DejaVu Sans, sans-serif" font-size="12" font-weight="400" fill="#E9EBF0" text-anchor="end">100%</text>
+<text x="263" y="515" font-family="Inter, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#949BAB" text-anchor="start">◉</text>
+<text x="286" y="514" font-family="Inter, DejaVu Sans, sans-serif" font-size="12" font-weight="400" fill="#E9EBF0" text-anchor="start">Saturation</text>
+<rect x="392" y="504" width="354" height="7" rx="3.5" fill="#323642"/>
+<rect x="392" y="504" width="177.0" height="7" rx="3.5" fill="#8796F2"/>
+<circle cx="569.0" cy="507.5" r="7.5" fill="#DCE0F7" stroke="#2C3039"/>
+<text x="810" y="514" font-family="Inter, DejaVu Sans, sans-serif" font-size="12" font-weight="400" fill="#E9EBF0" text-anchor="end">100%</text>
+<path d="M262 539L811 539" stroke="#2C3039" stroke-width="1" fill="none"/>
+<text x="262" y="576" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#949BAB" text-anchor="start">Changes applied live</text>
+<rect x="681" y="555" width="130" height="33" rx="7" fill="#8796F2"/>
+<text x="746" y="576" font-family="Inter, DejaVu Sans, sans-serif" font-size="12" font-weight="600" fill="#141728" text-anchor="middle">Save as preset</text>
+<path d="M235 615L840 615" stroke="#2C3039" stroke-width="1" fill="none"/>
+<circle cx="271" cy="637" r="3.5" fill="#59BD98"/>
+<text x="283" y="641" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#949BAB" text-anchor="start">2 windows with active filters</text>
+<text x="810" y="641" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="400" fill="#949BAB" text-anchor="end">Pause all filters</text>
+</svg>

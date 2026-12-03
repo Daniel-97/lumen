@@ -299,6 +299,7 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
             .unwrap_or(-1),
     );
     ui.set_presets(ModelRc::new(VecModel::from(preset_rows(state))));
+    ui.set_filtered_window_count(i32::try_from(state.filters().len()).unwrap_or(i32::MAX));
     ui.set_has_window_filters(!state.filters().is_empty());
     ui.set_preset_tab(state.preset_tab().index());
     ui.set_builtin_preset_count(i32::try_from(state.builtin_preset_count()).unwrap_or(i32::MAX));
@@ -364,8 +365,20 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
         )
     } else {
         (
-            selected.map_or_else(String::new, |window| window.label()),
-            String::new(),
+            selected.map_or_else(String::new, |window| {
+                if window.sidebar_title() == window.application_name() {
+                    window.application_name().to_owned()
+                } else {
+                    window.label()
+                }
+            }),
+            selected.map_or_else(String::new, |window| {
+                format!(
+                    "{} · {}",
+                    window_desktop(window, language),
+                    window.size_label()
+                )
+            }),
             selected
                 .and_then(|window| window.icon_path.as_deref())
                 .map_or_else(Image::default, |path| icons.icon_for(path)),
@@ -533,25 +546,31 @@ fn window_rows(state: &PanelState, icons: &mut IconCache) -> Vec<WindowRow> {
 }
 
 fn window_subtitle(window: &WindowEntry, language: Language, show_desktop: bool) -> String {
+    if window.sidebar_title() == window.application_name() {
+        return window_desktop(window, language);
+    }
     if !show_desktop {
         return window.application_name().to_owned();
     }
-    let desktop = window.workspace.as_ref().map_or_else(
+    format!(
+        "{} · {}",
+        window.application_name(),
+        window_desktop(window, language)
+    )
+}
+
+fn window_desktop(window: &WindowEntry, language: Language) -> String {
+    window.workspace.as_ref().map_or_else(
         || language.tr("Special desktop").to_owned(),
         |name| language.format("Desktop {0}", &[name]),
-    );
-    format!("{} · {desktop}", window.application_name())
+    )
 }
 
 fn window_detail(window: &WindowEntry, language: Language) -> String {
-    let workspace = if let Some(name) = &window.workspace {
-        language.format("Desktop {0}", &[name])
-    } else {
-        language.tr("Special desktop").to_owned()
-    };
     format!(
-        "{} · {workspace} · {}",
+        "{} · {} · {}",
         window.application_name(),
+        window_desktop(window, language),
         window.size_label()
     )
 }
@@ -633,6 +652,14 @@ mod tests {
             workspace: Some("Work".to_owned()),
             ..window.clone()
         };
+        let untitled = WindowEntry {
+            title: String::new(),
+            ..window.clone()
+        };
+        assert_eq!(
+            window_subtitle(&untitled, Language::English, false),
+            "Desktop 2"
+        );
         assert_eq!(
             window_detail(&named, Language::English),
             "Firefox · Desktop Work · 1280x720"

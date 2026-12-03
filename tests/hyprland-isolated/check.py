@@ -484,11 +484,18 @@ void main() { fragColor = texture(tex, v_texcoord); }
 
     configure_shader("")
     before_theme_filters, before_theme_system = ctl("lumen", "list"), status()
+    def open_settings():
+        tree = accessibility()
+        if "button: Theme:" not in tree and "button: Tema:" not in tree:
+            name = "Settings" if "button: Settings" in tree else "Impostazioni"
+            wait_until(lambda: "Selected system" in accessibility(name), panel)
+
+    open_settings()
     for action, label, code, color in (
-        ("Tema: Auto", "Tema: Chiaro", "light", (234, 240, 246)),
-        ("Tema: Chiaro", "Tema: Scuro", "dark", (22, 26, 34)),
+        ("Tema: Auto", "Tema: Chiaro", "light", (245, 246, 248)),
+        ("Tema: Chiaro", "Tema: Scuro", "dark", (18, 20, 25)),
         ("Tema: Scuro", "Tema: Auto", "auto", None),
-        ("Tema: Auto", "Tema: Chiaro", "light", (234, 240, 246)),
+        ("Tema: Auto", "Tema: Chiaro", "light", (245, 246, 248)),
     ):
         wait_until(lambda: "Selected system" in accessibility(action), panel)
         wait_until(lambda: theme_pref.is_file() and theme_pref.read_text().strip() == code
@@ -517,9 +524,9 @@ void main() { fragColor = texture(tex, v_texcoord); }
     wait_until(lambda: sidebar_width() is not None, panel)
     focus_sidebar_divider()
     original_width = sidebar_width()
-    key("Left")
-    wait_until(lambda: abs(sidebar_width() - max(224, original_width - 16)) < 2, panel)
     key("Right")
+    wait_until(lambda: abs(sidebar_width() - (original_width + 16)) < 2, panel)
+    key("Left")
     wait_until(lambda: abs(sidebar_width() - original_width) < 2, panel)
     key("Home")
     wait_until(lambda: abs(sidebar_width() - 224) < 2, panel)
@@ -614,26 +621,24 @@ void main() { fragColor = texture(tex, v_texcoord); }
     system("set", "night", "0")
     print("Custom Reset removes the badge and restores inheritance or no filter; other presets are preserved.", flush=True)
 
-    def focus_trial_button(button):
-        for _ in range(30):
-            key("Tab")
-            if f"focus: {button}" in accessibility():
-                return
-        raise AssertionError(f"Unable to reach {button} with Shift+Tab")
-
     system("set", "invert", "30")
     wait_until(lambda: "button: Tieni" in accessibility(), panel)
-    focus_trial_button("Annulla")
+    key("F6")
+    wait_until(lambda: "focus: Tieni" in accessibility(), panel)
+    key("Tab")
+    wait_until(lambda: "focus: Annulla" in accessibility(), panel)
     key("Return")
     wait_until(lambda: status()[:3] == (1, 1, "night"), child)
     system("set", "invert", "30")
     wait_until(lambda: "button: Tieni" in accessibility(), panel)
-    focus_trial_button("Tieni")
+    key("F6")
+    wait_until(lambda: "focus: Tieni" in accessibility(), panel)
     key("Return")
     wait_until(lambda: status()[:3] == (1, 1, "invert"), child)
     print("Keyboard Tab focus and Return cancel/keep the correct trial.", flush=True)
 
     def focus_language():
+        open_settings()
         for _ in range(50):
             key("Tab")
             tree = accessibility()
@@ -669,6 +674,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     wait_until(panel_window, panel)
     fit_panel()
     wait_until(lambda: "Lumen — window filters" in accessibility(), panel)
+    open_settings()
     assert "button: Theme: Light" in accessibility()
     ctl("dispatch", 'hl.dsp.focus({ window = hl.get_window("class:lumen-panel") })', expected="ok")
     focus_language()
@@ -808,7 +814,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     wait_until(lambda: "button: Morbido" not in accessibility(), panel)
     wait_until(lambda: "Nessun preset salvato. Usa Salva preset in Personalizzato." in accessibility(), panel)
     assert status()[:3] == (1, 1, "custom")
-    assert "label: Personalizzato" in accessibility()
+    assert "label: Regolazioni personalizzate" in accessibility()
     print("Deleting a saved preset asks first, then keeps the active filter as Custom.", flush=True)
 
     focus_language()

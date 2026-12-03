@@ -13,7 +13,7 @@ cargo run -p lumen-panel
 
 Con l'adapter Hyprland il pannello:
 
-- nella barra in basso offre un pulsante **Tema: Auto / Chiaro / Scuro**. Il tema
+- in **Impostazioni**, in fondo alla sidebar, offre un pulsante **Tema: Auto / Chiaro / Scuro**. Il tema
   cambia subito e la scelta viene ricordata in `$XDG_CONFIG_HOME/lumen/theme`.
   **Auto** segue il tema di sistema esposto da Slint; anteprime e filtri non
   cambiano con il tema del pannello;
@@ -24,7 +24,7 @@ Con l'adapter Hyprland il pannello:
   tastiera. Cambiarla non modifica il bersaglio o i filtri. **Tutto il sistema**
   resta sempre accessibile, anche tramite l'icona nella sidebar collassata;
   la vista predefinita è **Tutte**;
-- permette di chiudere/riaprire la barra laterale dal pulsante accanto a **Finestre**
+- permette di chiudere/riaprire la barra laterale dal pulsante accanto a **Lumen**
   o con **Ctrl+B**. Il separatore si trascina per ridimensionarla; con il focus
   sul separatore, **←/→** regolano la larghezza e **Home/End** raggiungono i limiti.
   Da chiusa resta una colonna stretta con il pulsante di riapertura, l'icona
@@ -50,9 +50,7 @@ Con l'adapter Hyprland il pannello:
   Dimensioni e dettagli completi restano nella tooltip e nel nome accessibile.
   Le righe sono raggiungibili con Tab, hanno un focus visibile e si attivano
   con Invio o Spazio, senza spostare il focus alla finestra del desktop;
-- nel pannello principale omette dimensioni e la dicitura “nessun filtro”;
-  mostra lo stato solo se c'è un filtro proprio o ereditato. Le dimensioni
-  restano nei dettagli e nella tooltip della sidebar;
+- sotto il bersaglio mostra desktop e dimensioni; la barra di stato del bersaglio distingue filtro proprio, ereditato e assente;
 - risolve gli app id (`com.mitchell.ghostty`) nel nome leggibile dell’app
   (`Ghostty`) e nella relativa icona, leggendo `.desktop` e temi icone XDG,
   Flatpak e Snap;
@@ -88,19 +86,18 @@ Con l'adapter Hyprland il pannello:
   proprio mantengono il proprio effetto, senza sommarlo al globale;
 - applica il preset non appena clicchi sulla tessera; nessun filtro viene
   applicato prima del clic;
-- evidenzia con un bordo verde il preset attivo sulla finestra selezionata,
+- evidenzia con un bordo nel colore di accento e un segno di spunta il preset attivo sulla finestra selezionata,
   anche tornando sulla stessa finestra in un secondo momento;
-- accanto al titolo globale **Lumen** mostra **Rimuovi tutti i filtri**, che rimuove in
+- nella barra di stato mostra **Rimuovi tutti i filtri**, che rimuove in
   un clic tutti i filtri applicati e l’eventuale preset di sistema salvato;
 - sotto il titolo della finestra selezionata mostra **Reset finestra**, che
   rimuove solo il filtro di quella finestra (compare solo se è attivo); con il
   sistema selezionato diventa **Rimuovi sistema**;
 - badge grigio **sistema** sulle finestre che non hanno un filtro proprio;
-- usa un trial fisso di 6s, con preset, bersaglio e countdown nella barra del titolo, **Tieni** /
+- usa un trial fisso di 6s, con preset, bersaglio e countdown nella barra di stato, **Tieni** /
   **Annulla** e ripristino automatico alla scadenza;
-- mostra sempre la card **Personalizzato** con due barre spesse per **Luce** e
-  **Calore** e la sezione richiudibile **Avanzate** con contrasto e
-  saturazione: il primo movimento avvia un trial, i successivi aggiornano il
+- mostra sempre la card **Personalizzato** con quattro cursori per **Luce**, **Calore**,
+  **Contrasto** e **Saturazione**: il primo movimento avvia un trial, i successivi aggiornano il
   filtro in tempo reale e il countdown riparte 1,5 s dopo l’ultima modifica,
   non a ogni singolo movimento. I cursori mostrano i valori del filtro
   personalizzato del bersaglio selezionato, o i valori neutri se non ce n’è uno.
@@ -113,7 +110,7 @@ Con l'adapter Hyprland il pannello:
 
 ## Lingua
 
-Il selettore in basso a destra permette di scegliere **Lingua di sistema**,
+Il selettore in **Impostazioni** permette di scegliere **Lingua di sistema**,
 **Italiano** o **English**. La lingua cambia senza riaprire il pannello e
 viene salvata in `$XDG_CONFIG_HOME/lumen/language` (di norma
 `~/.config/lumen/language`). Se nessuna lingua di sistema è supportata,
@@ -161,6 +158,7 @@ nativo.
 
 ## Tastiera
 
+- `F6`: porta il focus su **Tieni** durante una prova; Tab raggiunge **Annulla**
 - `Ctrl+Enter`: applica il preset selezionato
 - digita un carattere qualsiasi: la ricerca finestre prende il focus e parte
   subito, senza cliccare la barra

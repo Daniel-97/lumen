@@ -1,0 +1,26 @@
+// Design reference: import this global into your existing UI.
+export global LumenTheme {
+    in property <bool> dark-mode: false;
+    out property <color> surface: dark-mode ? #191B21 : #FFFFFF;
+    out property <color> sidebar: dark-mode ? #121419 : #F5F6F8;
+    out property <color> border: dark-mode ? #2C3039 : #E1E4EB;
+    out property <color> text: dark-mode ? #E9EBF0 : #202432;
+    out property <color> secondary: dark-mode ? #949BAB : #626B7C;
+    out property <color> accent: dark-mode ? #8796F2 : #4F65D5;
+    out property <color> selected: dark-mode ? #292F4B : #E6EBFF;
+    out property <color> active: dark-mode ? #59BD98 : #25845F;
+    out property <color> track: dark-mode ? #323642 : #E7E9EF;
+    out property <color> control: dark-mode ? #23262E : #F5F6F9;
+    out property <color> thumb: dark-mode ? #DCE0F7 : #FFFFFF;
+    out property <color> on-accent: dark-mode ? #141728 : #FFFFFF;
+    out property <length> sidebar-width: 235px;
+    out property <length> content-padding: 26px;
+    out property <length> radius: 7px;
+    out property <length> row-height: 48px;
+    out property <length> slider-track-height: 7px;
+    out property <length> slider-thumb-diameter: 15px;
+    out property <length> font-title: 18px;
+    out property <length> font-section: 14px;
+    out property <length> font-body: 13px;
+    out property <length> font-secondary: 11px;
+}

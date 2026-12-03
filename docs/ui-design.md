@@ -78,8 +78,8 @@ Chiedi in uscita:
 - spaziature e radii;
 - scala tipografica;
 - stati normal/hover/pressed/disabled;
-- trattamento di lista finestre, card preset, slider, pill trial nella barra
-  del titolo;
+- trattamento di lista finestre, card preset, slider, trial nella barra
+  di stato;
 - cosa fare su finestre strette (< 840 px).
 
 ## Token disponibili
@@ -108,8 +108,7 @@ L’elenco completo e aggiornato è in `ui/theme.slint`.
 | `ActionButton` | pulsanti primari/secondari |
 | `SidebarRow` | riga finestra nella lista |
 | `SliderRow` | label + slider sottile + valore |
-| `BigBar` | barra spessa con gradiente e maniglia verticale |
-| `CustomCard` | card Personalizzato con barre e sezione Avanzate |
+| `CustomCard` | quattro regolazioni, ripristino e salvataggio |
 | `SystemRow` | riga “Tutto il sistema” con badge, seleziona solo il bersaglio |
 | `MainWindow` | header, sidebar, contenuto, trial, footer |
 
@@ -124,7 +123,7 @@ rinominati senza aggiornare `ui_bridge.rs`.
 - Le miniature dei preset sono disegnate in Slint con `Swatch`; non vengono
   catturate immagini della finestra.
 - `PresetRow.applied` indica che quel preset è il filtro attualmente attivo
-  sulla finestra selezionata; la tessera usa il bordo verde.
+  sulla finestra selezionata; la tessera usa bordo accentato e spunta.
 - `MainWindow.custom-applied` fa lo stesso per la card Personalizzato.
 - `WindowRow.system: bool` distingue il badge grigio “sistema” da quello
   verde del filtro proprio.
@@ -177,11 +176,11 @@ altezza stabile tra i gruppi, senza contenuto vuoto scorrevole per il gruppo
 più corto. Il focus delle tessere ne mantiene la visibilità.
 
 Aiuto raccoglie istruzioni e scorciatoie precedentemente permanenti; si apre
-da footer, Personalizzato o F1, trattiene Tab e restituisce il focus alla
+dalla sidebar, da Personalizzato o con F1, trattiene Tab e restituisce il focus alla
 chiusura. La dicitura del reset generale ne rende esplicito l'ambito.
 
 Il tema chiaro/scuro è definito nei token di `theme.slint`, senza duplicare il
-layout. Il pulsante nella barra di stato alterna **Auto / Chiaro / Scuro**:
+layout. Il pulsante in **Impostazioni** alterna **Auto / Chiaro / Scuro**:
 `theme-index` e `theme-changed(int)` collegano Slint alla preferenza Rust
 (`appearance.rs`), salvata atomicamente come quella della lingua.
 `Palette.color-scheme` mantiene i widget standard coerenti; i token leggono
@@ -196,7 +195,7 @@ sistema. Lo stesso predicato serve modello, indice selezionato e navigazione
 da tastiera, anche nella vista a icone. Cambiare vista non modifica bersaglio
 o effetti; il valore predefinito a ogni avvio è **Tutte**.
 
-La barra laterale è stato locale Slint: il pulsante accanto a **Finestre** o `Ctrl+B`
+La barra laterale è stato locale Slint: il pulsante accanto a **Lumen** o `Ctrl+B`
 la chiude/riapre, senza cambiare selezione o filtri. Da chiusa resta una colonna
 stretta con il pulsante di riapertura e la stessa `ListView` in modalità icone,
 senza comandi nell'header. Le icone mantengono selezione, tooltip e azioni

@@ -19,32 +19,32 @@ export global Theme {
     out property <bool> dark: Palette.background.to-hsv().value < 0.5;
 
     // Surfaces (darkest to lightest)
-    out property <color> bg: dark ? #11141b : #f4f6fa;
-    out property <color> panel: dark ? #161a22 : #eaf0f6;
-    out property <color> panel-raised: dark ? #1b202a : #e1e8f1;
-    out property <color> surface: dark ? #212632 : #f9fafc;
+    out property <color> bg: dark ? #191B21 : #FFFFFF;
+    out property <color> panel: dark ? #121419 : #F5F6F8;
+    out property <color> panel-raised: dark ? #23262E : #F5F6F9;
+    out property <color> surface: dark ? #23262E : #F5F6F9;
     out property <color> surface-hover: dark ? #2a3040 : #dce4ef;
-    out property <color> surface-selected: dark ? #26324f : #d8e4fa;
+    out property <color> surface-selected: dark ? #292F4B : #E6EBFF;
 
     // Lines
-    out property <color> border: dark ? #2a3040 : #c6cfdd;
+    out property <color> border: dark ? #2C3039 : #E1E4EB;
     out property <color> border-strong: dark ? #3b4459 : #8795ab;
 
     // Text (all AA or better on bg / panel / surface)
-    out property <color> text: dark ? #e6e9f0 : #202734;
-    out property <color> text-muted: dark ? #a3abbd : #4b586f;
-    out property <color> text-faint: dark ? #8a92a6 : #5b6578;
-    out property <color> text-on-accent: dark ? #10131a : #f7f9ff;
+    out property <color> text: dark ? #E9EBF0 : #202432;
+    out property <color> text-muted: dark ? #949BAB : #626B7C;
+    out property <color> text-faint: dark ? #949BAB : #626B7C;
+    out property <color> text-on-accent: dark ? #141728 : #FFFFFF;
 
     // Accent
-    out property <color> accent: dark ? #7b9cf0 : #315faf;
+    out property <color> accent: dark ? #8796F2 : #4F65D5;
     out property <color> accent-strong: dark ? #a9bff8 : #23477f;
-    out property <color> accent-soft: dark ? #1f2a47 : #d8e4fa;
+    out property <color> accent-soft: dark ? #292F4B : #E6EBFF;
     out property <color> focus: dark ? #a9bff8 : #245ab0;
 
     // Semantic states
-    out property <color> success: dark ? #7cd29a : #23623c;
-    out property <color> success-strong: dark ? #5ee08a : #146032;
+    out property <color> success: dark ? #59BD98 : #25845F;
+    out property <color> success-strong: dark ? #59BD98 : #25845F;
     out property <color> success-soft: dark ? #1b2e25 : #e0f0e5;
     out property <color> warning: dark ? #e3bd6a : #735000;
     out property <color> warning-line: dark ? #e3bd6a66 : #8c640066;
@@ -63,16 +63,21 @@ export global Theme {
 
     // Radii (6 / 10 / 14)
     out property <length> radius-sm: 6px;
-    out property <length> radius-md: 10px;
-    out property <length> radius-lg: 14px;
+    out property <length> radius-md: 7px;
+    out property <length> radius-lg: 7px;
     out property <length> radius-pill: 999px; // only for dots and bars
+
+    out property <color> track: dark ? #323642 : #e7e9ef;
+    out property <color> thumb: dark ? #dce0f7 : #ffffff;
+    out property <length> content-padding: 26px;
+    out property <length> font-section: 14px;
 
     // Typography
     out property <length> font-xs: 11px;
     out property <length> font-sm: 12px;
     out property <length> font-md: 13px;
     out property <length> font-lg: 16px;
-    out property <length> font-xl: 20px;
+    out property <length> font-xl: 18px;
     out property <int> weight-regular: 400;
     out property <int> weight-medium: 500;
     out property <int> weight-semibold: 600;
@@ -85,18 +90,18 @@ export global Theme {
     // Component dimensions
     out property <length> control-height: 32px;
     out property <length> button-icon-size: 16px;
-    out property <length> sidebar-icon-size: 26px;
+    out property <length> sidebar-icon-size: 24px;
     out property <length> sidebar-icon-slot: 28px;
     out property <length> status-icon-size: 12px;
     out property <length> tooltip-width: 320px;
-    out property <length> preset-grid-max-height: 232px;
+    out property <length> preset-grid-max-height: 164px;
     out property <length> control-height-sm: 28px;
     out property <length> header-height: 56px;
-    out property <length> statusbar-height: 32px;
+    out property <length> statusbar-height: 44px;
     out property <length> actionbar-height: 56px;
-    out property <length> row-height: 52px;
+    out property <length> row-height: 48px;
     out property <length> filter-row-height: 44px;
-    out property <length> slider-row-height: 40px;
+    out property <length> slider-row-height: 36px;
     out property <length> trial-height: 72px;
     out property <length> banner-height: 52px;
     out property <length> text-2-lines: 32px;
@@ -105,15 +110,14 @@ export global Theme {
     out property <length> dot-size: 8px;
     out property <length> selection-bar-width: 3px;
     out property <length> selection-bar-height: 24px;
-    out property <length> slider-handle: 16px;
-    out property <length> slider-track: 4px;
+    out property <length> slider-handle: 15px;
+    out property <length> slider-track: 7px;
     out property <length> progress-height: 4px;
     out property <length> chip-min-width: 112px;
     out property <length> preset-card-min-width: 132px;
-    out property <length> preset-card-height: 136px;
-    out property <length> preset-thumb-height: 96px;
+    out property <length> preset-card-height: 76px;
+    out property <length> preset-card-max-width: 152px;
     out property <length> preset-tile-label-height: 18px;
-    out property <float> preset-tile-scale: 0.74;
     out property <length> preset-tab-width: 118px;
     out property <length> preset-scanline-step: 3px;
     out property <length> preset-scanline-height: 1px;
@@ -121,29 +125,20 @@ export global Theme {
     out property <length> pill-max-width: 120px;
     out property <length> slider-label-width: 112px;
     out property <length> slider-value-width: 52px;
-    out property <length> bigbar-height: 30px;
-    out property <length> bigbar-handle-width: 10px;
-    out property <length> bigbar-handle-overhang: 4px;
 
-    // Custom card gradients: direction hints only, no pure black/white.
-    out property <color> bigbar-light-start: #1b1e26;
-    out property <color> bigbar-light-end: #f1eee6;
-    out property <color> bigbar-warmth-start: #5b86d6;
-    out property <color> bigbar-warmth-mid: #cfd2d8;
-    out property <color> bigbar-warmth-end: #e8923c;
-    out property <brush> bigbar-light: @linear-gradient(90deg,
-        bigbar-light-start 0%, bigbar-light-end 100%);
-    out property <brush> bigbar-warmth: @linear-gradient(90deg,
-        bigbar-warmth-start 0%, bigbar-warmth-mid 50%, bigbar-warmth-end 100%);
+    out property <color> warmth-start: #7998cf;
+    out property <color> warmth-mid: #b9bbc2;
+    out property <color> warmth-end: #e5a464;
+    out property <brush> warmth: @linear-gradient(90deg,
+        warmth-start 0%, warmth-mid 50%, warmth-end 100%);
 
     // Responsive layout
-    out property <length> sidebar-width: 320px;
-    out property <length> sidebar-width-narrow: 256px;
+    out property <length> sidebar-width: 235px;
     out property <length> sidebar-min-width: 224px;
     // Leaves room for the list scrollbar beside the centered window icons.
     out property <length> sidebar-collapsed-width: 68px;
     out property <length> sidebar-divider-width: 8px;
-    out property <length> filter-pane-min-width: 540px;
+    out property <length> filter-pane-min-width: 430px;
     out property <length> breakpoint-narrow: 920px;
 }
 

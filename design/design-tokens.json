@@ -1,0 +1,52 @@
+{
+  "light": {
+    "surface": "#FFFFFF",
+    "sidebar": "#F5F6F8",
+    "border": "#E1E4EB",
+    "text": "#202432",
+    "secondary": "#626B7C",
+    "accent": "#4F65D5",
+    "selected": "#E6EBFF",
+    "active": "#25845F",
+    "track": "#E7E9EF",
+    "control": "#F5F6F9",
+    "thumb": "#FFFFFF",
+    "on_accent": "#FFFFFF"
+  },
+  "dark": {
+    "surface": "#191B21",
+    "sidebar": "#121419",
+    "border": "#2C3039",
+    "text": "#E9EBF0",
+    "secondary": "#949BAB",
+    "accent": "#8796F2",
+    "selected": "#292F4B",
+    "active": "#59BD98",
+    "track": "#323642",
+    "control": "#23262E",
+    "thumb": "#DCE0F7",
+    "on_accent": "#141728"
+  },
+  "layout": {
+    "sidebar_width": 235,
+    "content_padding": 26,
+    "radius": 7,
+    "row_height": 48,
+    "slider_track_height": 7,
+    "slider_thumb_diameter": 15,
+    "spacing": [
+      4,
+      8,
+      12,
+      16,
+      24,
+      32
+    ]
+  },
+  "typography": {
+    "title": 18,
+    "section": 14,
+    "body": 13,
+    "secondary": 11
+  }
+}
