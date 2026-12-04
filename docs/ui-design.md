@@ -181,12 +181,17 @@ dalla sidebar, da Personalizzato o con F1, trattiene Tab e restituisce il focus 
 chiusura. La dicitura del reset generale ne rende esplicito l'ambito.
 
 Il tema chiaro/scuro è definito nei token di `theme.slint`, senza duplicare il
-layout. Il pulsante in **Impostazioni** alterna **Auto / Chiaro / Scuro**:
+layout. **Impostazioni** apre un dialogo centrato, separato dalla sidebar,
+con sezioni Aspetto, Lingua e Area di notifica. Tre pulsanti selezionano
+esplicitamente **Auto / Chiaro / Scuro**, senza ciclare:
 `theme-index` e `theme-changed(int)` collegano Slint alla preferenza Rust
 (`appearance.rs`), salvata atomicamente come quella della lingua.
 `Palette.color-scheme` mantiene i widget standard coerenti; i token leggono
 la palette nativa risolta anche in Auto, seguendo gli aggiornamenti di sistema.
 Anteprime dei filtri e gradienti dei controlli mantengono i loro colori.
+Le preferenze restano immediate; Tab rimane nel dialogo ed Esc lo chiude,
+restituendo il focus al pulsante Impostazioni. Il contenuto scorre quando
+lo spazio verticale è limitato. Aprire il dialogo non interrompe le prove.
 
 La tray è opzionale e vive fuori dalla finestra: `tray.rs` espone un
 StatusNotifierItem, non un secondo pannello. In **Impostazioni** la casella

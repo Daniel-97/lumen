@@ -1179,7 +1179,7 @@ export component MainWindow inherits Window {
     callback select-next();
 
     property <bool> narrow: root.width < Theme.breakpoint-narrow;
-    property <bool> settings-open: false;
+    in-out property <bool> settings-open: false;
     in-out property <bool> tray-enabled;
     callback tray-changed(bool);
     property <bool> sidebar-visible: true;
@@ -1199,7 +1199,7 @@ export component MainWindow inherits Window {
     }
 
     shortcut-scope := FocusScope {
-        enabled: !root.help-visible;
+        enabled: !root.help-visible && !root.settings-open;
         x: 0px;
         y: 0px;
         width: 100%;
@@ -1591,34 +1591,15 @@ export component MainWindow inherits Window {
                                 overflow: elide;
                             }
                         }
-                        if root.settings-open && root.sidebar-visible : VerticalLayout {
-                            spacing: Theme.space-xs;
-                            CheckBox {
-                                text: @tr("Show tray icon");
-                                checked <=> root.tray-enabled;
-                                toggled => { root.tray-changed(self.checked); }
-                            }
-                            ActionButton {
-                                text: root.theme-index == 1 ? @tr("Theme: Light")
-                                    : (root.theme-index == 2 ? @tr("Theme: Dark") : @tr("Theme: Auto"));
-                                clicked => { root.theme-changed(Math.mod(root.theme-index + 1, 3)); }
-                            }
-                            ComboBox {
-                                height: Theme.control-height;
-                                model: [@tr("System language"), "Italiano", "English"];
-                                current-index <=> root.language-index;
-                                accessible-label: @tr("Language");
-                                selected => { root.language-changed(self.current-index); }
-                            }
-                        }
                         HorizontalLayout {
                             spacing: Theme.space-xs;
-                            if root.sidebar-visible : ActionButton {
+                            settings-button := ActionButton {
+                                visible: root.sidebar-visible;
                                 text: @tr("Settings");
                                 compact: true;
                                 variant: "quiet";
                                 accessible-checked: root.settings-open;
-                                clicked => { root.settings-open = !root.settings-open; }
+                                clicked => { root.settings-open = true; }
                             }
                             help-button := ActionButton {
                                 text: root.sidebar-visible ? @tr("Help") : "?";
@@ -2070,6 +2051,140 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+
+    // ---------------------------------------------------------- Settings
+    if root.settings-open : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Theme.modal-overlay;
+        TouchArea {
+            clicked => { root.settings-open = false; }
+        }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: Math.min(560px, root.width - Theme.space-2xl * 2);
+            height: Math.min(480px, root.height - Theme.space-xl * 2);
+            background: Theme.panel-raised;
+            border-radius: Theme.radius-lg;
+            border-width: Theme.hairline;
+            border-color: Theme.border-strong;
+            accessible-role: groupbox;
+            accessible-label: @tr("Settings");
+            TouchArea { }
+            init => { theme-auto.take-focus(); }
+            FocusScope {
+                width: parent.width;
+                height: parent.height;
+                focus-on-tab-navigation: false;
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.settings-open = false;
+                        return accept;
+                    }
+                    reject
+                }
+                VerticalLayout {
+                    padding: Theme.space-xl;
+                    spacing: Theme.space-md;
+                    FocusScope {
+                        height: 0px;
+                        changed has-focus => {
+                            if (self.has-focus) { close-settings.take-focus(); }
+                        }
+                    }
+                    Text {
+                        text: @tr("Settings");
+                        color: Theme.text;
+                        font-size: Theme.font-xl;
+                        font-weight: Theme.weight-semibold;
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        HorizontalLayout {
+                            VerticalLayout {
+                                spacing: Theme.space-md;
+                                SectionTitle { text: @tr("Appearance"); }
+                                HorizontalLayout {
+                                    spacing: Theme.space-xs;
+                                    theme-auto := ActionButton {
+                                        text: @tr("Theme: Auto");
+                                        accessible-checked: root.theme-index == 0;
+                                        variant: root.theme-index == 0 ? "primary" : "secondary";
+                                        clicked => { root.theme-changed(0); }
+                                    }
+                                    ActionButton {
+                                        text: @tr("Theme: Light");
+                                        accessible-checked: root.theme-index == 1;
+                                        variant: root.theme-index == 1 ? "primary" : "secondary";
+                                        clicked => { root.theme-changed(1); }
+                                    }
+                                    ActionButton {
+                                        text: @tr("Theme: Dark");
+                                        accessible-checked: root.theme-index == 2;
+                                        variant: root.theme-index == 2 ? "primary" : "secondary";
+                                        clicked => { root.theme-changed(2); }
+                                    }
+                                }
+                                Text {
+                                    text: @tr("Auto follows your desktop theme.");
+                                    color: Theme.text-muted;
+                                    font-size: Theme.font-sm;
+                                    wrap: word-wrap;
+                                }
+                                Rectangle { height: Theme.hairline; background: Theme.border; }
+                                SectionTitle { text: @tr("Language"); }
+                                ComboBox {
+                                    height: Theme.control-height;
+                                    model: [@tr("System language"), "Italiano", "English"];
+                                    current-index <=> root.language-index;
+                                    accessible-label: @tr("Language");
+                                    selected => { root.language-changed(self.current-index); }
+                                }
+                                Rectangle { height: Theme.hairline; background: Theme.border; }
+                                SectionTitle { text: @tr("Notification area"); }
+                                CheckBox {
+                                    text: @tr("Show tray icon");
+                                    checked <=> root.tray-enabled;
+                                    toggled => { root.tray-changed(self.checked); }
+                                }
+                                Text {
+                                    text: @tr("Keep Lumen accessible after closing the panel. Also starts at your next login.");
+                                    color: Theme.text-muted;
+                                    font-size: Theme.font-sm;
+                                    wrap: word-wrap;
+                                }
+                                Rectangle { vertical-stretch: 1; }
+                            }
+                        }
+                    }
+                    Text {
+                        text: @tr("Preferences are saved automatically.");
+                        color: Theme.text-faint;
+                        font-size: Theme.font-sm;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        close-settings := ActionButton {
+                            text: @tr("Close");
+                            clicked => { root.settings-open = false; }
+                        }
+                    }
+                    FocusScope {
+                        height: 0px;
+                        changed has-focus => {
+                            if (self.has-focus) { theme-auto.take-focus(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    changed settings-open => {
+        if (!root.settings-open) { settings-button.take-focus(); }
     }
 
     // -------------------------------------------------------------- Help

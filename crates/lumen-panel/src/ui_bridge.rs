@@ -245,6 +245,7 @@ pub fn bind(
             if let Ok(request) = show_requested.try_recv() {
                 let _ = ui.show();
                 ui.set_help_visible(false);
+                ui.set_settings_open(false);
                 queue_action(&weak_timer, &actions, move |state| {
                     state.show_request(&request)
                 });

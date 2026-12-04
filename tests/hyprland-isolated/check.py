@@ -498,16 +498,30 @@ void main() { fragColor = texture(tex, v_texcoord); }
         ("Tema: Scuro", "Tema: Auto", "auto", None),
         ("Tema: Auto", "Tema: Chiaro", "light", (245, 246, 248)),
     ):
-        wait_until(lambda: "Selected system" in accessibility(action), panel)
+        wait_until(lambda: "Selected system" in accessibility(label), panel)
         wait_until(lambda: theme_pref.is_file() and theme_pref.read_text().strip() == code
                    and f"button: {label}" in accessibility(), panel)
         if color is not None:
+            key("Escape")
             try:
                 wait_until(lambda: theme_color_count(color) > 500, panel)
             except AssertionError as error:
                 raise AssertionError(f"{code} theme: expected repeated {color}, got "
                                      f"{theme_color_count(color)} pixels") from error
+            open_settings()
     assert ctl("lumen", "list") == before_theme_filters and status() == before_theme_system
+    assert "Le preferenze vengono salvate automaticamente." in accessibility()
+    # Tab and Shift+Tab stay in the dialog; Escape returns to its launcher.
+    for modifier in ("", "shift"):
+        for _ in range(8):
+            key("Tab", modifier)
+            tree = accessibility()
+            assert any(f"focus: {name}\n" in tree for name in (
+                "Tema: Auto", "Tema: Chiaro", "Tema: Scuro", "Lingua",
+                "Mostra icona nella tray", "Chiudi",
+            )), tree
+    key("Escape")
+    wait_until(lambda: "focus: Impostazioni" in accessibility(), panel)
     configure_shader("shader samples/red.frag")
     print("Theme cycles Auto/Light/Dark, changes rendered colors, and persists without changing filters.", flush=True)
 
@@ -669,6 +683,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     assert all(text in tree for text in ("button: Whole system", "Own filter: Night", "button: Keep", "button: Cancel")), tree
     assert status()[:3] == (1, 0, "night")
     system("revert")
+    key("Escape")
     panel.terminate()
     panel.wait(5)
     panel = start("panel-english", [repo / "target/debug/lumen-panel"], {"LUMEN_HYPRLAND_PLUGIN": str(plugin), "WINIT_UNIX_BACKEND": "wayland"})
@@ -684,6 +699,7 @@ void main() { fragColor = texture(tex, v_texcoord); }
     key("Up")
     wait_until(lambda: pref.read_text().strip() == "system" and "Lumen — filtri per finestra" in accessibility(), panel)
     print("Language changes live, persists across restart, and follows system locale again when selected.", flush=True)
+    key("Escape")
 
     # ------------------------------------------------- Saved preset library
     presets_path = home / ".config/lumen/presets.json"
@@ -877,7 +893,15 @@ void main() { fragColor = texture(tex, v_texcoord); }
     def tray_processes():
         found = subprocess.run(["pgrep", "-f", "lumen-panel --tray"],
                                capture_output=True, text=True, timeout=3)
-        return found.stdout.split()
+        isolated = []
+        for pid in found.stdout.split():
+            try:
+                environment = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+                if f"XDG_RUNTIME_DIR={runtime}".encode() in environment:
+                    isolated.append(pid)
+            except (FileNotFoundError, PermissionError):
+                pass
+        return isolated
 
     # The preference is the autostart entry, so the checkbox both writes it and
     # starts the resident icon immediately.
@@ -908,10 +932,12 @@ void main() { fragColor = texture(tex, v_texcoord); }
     system("set", "night", "0")
     system("off")
     assert status()[:3] == (0, 1, "night"), status()
+    open_settings()
     subprocess.run([repo / "target/debug/lumen-panel", "--resume-system-trial"], env=env,
                    check=True, timeout=5)
     trial = wait_until(lambda: current if (current := status())[:3] == (1, 0, "night") else None, panel)
     assert 5000 <= trial[4] <= 6000, trial
+    wait_until(lambda: "Preferences are saved automatically." not in accessibility(), panel)
 
     def panel_trial_reported():
         with socket.socket(socket.AF_UNIX) as client:

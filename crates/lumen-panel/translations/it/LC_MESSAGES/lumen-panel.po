@@ -527,3 +527,18 @@ msgstr "Apri Lumen per gestire la prova"
 
 msgid "Resume system filter…"
 msgstr "Riattiva filtro di sistema…"
+
+msgid "Appearance"
+msgstr "Aspetto"
+
+msgid "Auto follows your desktop theme."
+msgstr "Auto segue il tema del desktop."
+
+msgid "Notification area"
+msgstr "Area di notifica"
+
+msgid "Keep Lumen accessible after closing the panel. Also starts at your next login."
+msgstr "Mantiene Lumen accessibile quando chiudi il pannello. Si avvia anche al prossimo accesso."
+
+msgid "Preferences are saved automatically."
+msgstr "Le preferenze vengono salvate automaticamente."

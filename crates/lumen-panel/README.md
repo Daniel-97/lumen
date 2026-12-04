@@ -13,7 +13,10 @@ cargo run -p lumen-panel
 
 Con l'adapter Hyprland il pannello:
 
-- in **Impostazioni**, in fondo alla sidebar, offre un pulsante **Tema: Auto / Chiaro / Scuro**. Il tema
+- **Impostazioni**, in fondo alla sidebar, apre un dialogo con **Aspetto**,
+  **Lingua** e **Area di notifica**. Il tema si sceglie con tre pulsanti
+  **Auto / Chiaro / Scuro**. Le preferenze si salvano subito, senza pulsante
+  Salva; Esc chiude il dialogo e restituisce il focus a Impostazioni. Il tema
   cambia subito e la scelta viene ricordata in `$XDG_CONFIG_HOME/lumen/theme`.
   **Auto** segue il tema di sistema esposto da Slint; anteprime e filtri non
   cambiano con il tema del pannello;
