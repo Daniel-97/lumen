@@ -21,7 +21,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libfontconfig1-dev libfreetype6-dev \
-            libxkbcommon-dev libegl1-mesa-dev libgl1-mesa-dev
+            libxkbcommon-dev libegl1-mesa-dev libgl1-mesa-dev \
+            desktop-file-utils libglib2.0-bin gjs
       - run: cargo build --workspace --all-targets
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - run: python3 tests/test_install.py
+      - name: GNOME shader and state checks
+        run: |
+          gjs -m tests/gnome-probe/filters-test.js
+          gjs -m tests/gnome-probe/system-test.js
+          gjs -m tests/gnome-probe/session-test.js

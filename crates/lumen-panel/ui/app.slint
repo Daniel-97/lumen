@@ -1128,6 +1128,7 @@ export component MainWindow inherits Window {
     in property <string> preset-delete-error;
 
     in property <bool> system-selected: false;
+    in property <bool> system-supported: true;
     in property <bool> system-enabled: false;
     in property <bool> system-active: false;
     in property <string> system-preset;
@@ -1507,14 +1508,21 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        if root.sidebar-visible : SectionTitle { text: @tr("Global"); }
-                        SystemRow {
+                        if root.sidebar-visible && root.system-supported : SectionTitle { text: @tr("Global"); }
+                        if root.system-supported : SystemRow {
                             icon-only: !root.sidebar-visible;
                             selected: root.system-selected;
                             effect-enabled: root.system-enabled;
                             active: root.system-active;
                             preset: root.system-preset;
                             clicked => { root.select-system(); }
+                        }
+
+                        if root.sidebar-visible && !root.system-supported : Text {
+                            text: @tr("Whole-system filters are not yet available on this desktop.");
+                            color: Theme.text-muted;
+                            font-size: Theme.font-sm;
+                            wrap: word-wrap;
                         }
 
                         if root.sidebar-visible : Rectangle {

@@ -327,6 +327,7 @@ fn sync_ui(ui: &MainWindow, state: &PanelState, icons: &mut IconCache) {
     let selected = state.selected_window();
     let system_selected = state.system_selected();
     ui.set_system_selected(system_selected);
+    ui.set_system_supported(state.supports_system_filter());
     ui.set_system_enabled(state.system_enabled());
     ui.set_system_active(state.system_active());
     let system_label = if state.system_preset().is_empty() {

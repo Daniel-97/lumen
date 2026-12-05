@@ -1,0 +1,7 @@
+{
+  "uuid": "lumen-probe@lumen",
+  "name": "Lumen rendering probe",
+  "description": "Experimental six-second rendering trials. Not the GNOME adapter.",
+  "shell-version": ["51"],
+  "version": 1
+}

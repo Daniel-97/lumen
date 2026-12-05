@@ -1,9 +1,12 @@
 # Lumen — pannello Slint
 
 Pannello portabile (Slint) per gestire filtri per-finestra e globali tramite
-un adapter desktop. Oggi è implementato solo quello Hyprland: viene scelto
-all'avvio rilevando la sessione. Sugli altri desktop il pannello segnala
-che manca l'integrazione, senza tentare di caricare il plugin Hyprland.
+un adapter desktop, scelto all'avvio rilevando la sessione. Hyprland offre
+filtri per finestra e globali. L'adapter sperimentale GNOME 51 richiede
+l'estensione `lumen@lumen` e offre filtri per finestra e globali, regolazioni e
+preset salvati; CRT non è ancora esposto. Il pannello segnala
+l'assenza dell'estensione e permette di riprovare, senza caricare plugin Hyprland.
+Installazione e limiti: `plugins/gnome/README.md`.
 
 ## Avvio
 

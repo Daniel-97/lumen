@@ -133,6 +133,15 @@ impl Tray {
                     &[name],
                 )
             }
+            None if self
+                .backend
+                .as_ref()
+                .is_some_and(|b| !b.supports_system_filter()) =>
+            {
+                language
+                    .tr("Whole-system filters are not yet available on this desktop.")
+                    .into()
+            }
             None => language.tr("Desktop integration unavailable").into(),
         };
         self.quick = language

@@ -37,9 +37,24 @@ senza tentare di caricare il plugin Hyprland.
 Per aggiungere un adapter occorre implementare `FilterBackend` e registrarlo
 nella selezione. Se supporta solo una parte delle operazioni, andranno
 aggiunte capacità esplicite e disabilitati i relativi controlli UI prima
-di abilitarlo: oggi l'unico adapter selezionabile è quello Hyprland completo.
+di abilitarlo. `supports_system_filter()` permette di non offrire il bersaglio
+globale negli adapter che non lo implementano; Hyprland e GNOME 51 ora lo
+supportano. I preset visibili provengono
+dall'adapter, quindi GNOME non offre CRT. L'estensione GNOME espone un protocollo
+D-Bus versionato e possiede shader, timer e pulizia; il pannello resta Slint.
+Su GNOME il globale è applicato a rami disgiunti della scena: le finestre con
+filtro proprio sono escluse e i clone dell'Overview ereditano l'effetto della
+finestra sorgente, senza un secondo passaggio globale.
+Durante il blocco GNOME continua a disabilitare l'estensione: effetti, timer e
+API vengono rimossi, ma uno snapshot in memoria conserva solo i filtri
+confermati e la configurazione globale precedente a un eventuale trial.
+Allo sblocco si ripristinano soltanto le finestre ancora esistenti, con gli
+stessi identificatori. Il pannello rimuove automaticamente gli errori di
+disconnessione al ritorno del backend e le conferme di prove ormai annullate.
+Una generazione distinta dagli identificatori delle finestre invalida le
+modifiche agli slider accodate prima del blocco, senza riprodurle allo sblocco.
 
-GNOME e KDE richiedono adapter propri: Wayland non offre un protocollo
+GNOME usa un adapter proprio, KDE ne richiederà uno: Wayland non offre un protocollo
 universale per elencare e filtrare le finestre di tutti i compositor.
 
 ## File

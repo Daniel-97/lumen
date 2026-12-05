@@ -76,14 +76,14 @@ its own adapter, so adding one does not change the rest.
 | **Hyprland** | **Supported** — per-window filters, global filter, panel, CLI. |
 | wlroots compositors (Sway, labwc, River) | Partial — display-wide dimming, gamma and overlay; no per-window filters. |
 | KDE Plasma (KWin) | Not started — planned as a KWin effect with a D-Bus bridge. |
-| GNOME (Mutter) | Not started — planned as a Shell extension with a D-Bus bridge. |
+| **GNOME 51 (Mutter)** | **Experimental** — panel, per-window and global filters via the Lumen Shell extension; CRT is not implemented yet. |
 | X11 desktops | Not planned — Lumen targets Wayland. |
 | macOS / Windows | Not planned. |
 
 ## Requirements
 
 - Linux with Wayland.
-- A supported desktop (today: Hyprland for per-window filters).
+- A supported desktop: Hyprland, or GNOME 51 with the experimental extension.
 - Optional: `ddcutil` for external monitors, Hyprland headers to build the
   plugin.
 
@@ -101,6 +101,10 @@ scripts/install.sh --uninstall
 
 Binaries go to `~/.local/bin` (override with `LUMEN_BIN_DIR`). The daemon is a
 `systemd --user` service; brightness trials rely on it.
+Installation also adds **Lumen** to the application menu, with its logo.
+The launcher and icon live under `$XDG_DATA_HOME` (normally `~/.local/share`)
+and are removed by `--uninstall`. On Hyprland, use your launcher's desktop-app
+mode, such as `wofi --show drun`, rather than searching only executable names.
 
 Build and try without installing:
 
@@ -111,4 +115,5 @@ cargo build --release
 ```
 
 See `crates/lumen-panel/README.md`, `plugins/hyprland/README.md` and
-`ARCHITECTURE.md` for details.
+`plugins/gnome/README.md` for desktop integration details; `ARCHITECTURE.md`
+describes the project structure.

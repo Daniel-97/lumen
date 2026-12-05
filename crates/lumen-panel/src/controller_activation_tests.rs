@@ -4,6 +4,10 @@ use super::*;
 #[derive(Default)]
 struct TestBackend {
     updates: std::sync::Arc<std::sync::Mutex<Vec<u64>>>,
+    windows_only: bool,
+    unavailable: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    filters_missing: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 macro_rules! no_effect {
@@ -29,10 +33,30 @@ fn window(id: &str) -> WindowEntry {
 }
 
 impl FilterBackend for TestBackend {
+    fn session_generation(&self) -> Result<Option<String>, CoreError> {
+        if self.unavailable.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(CoreError::Unsupported {
+                capability: "test_disconnected",
+            });
+        }
+        Ok(Some(
+            self.generation
+                .load(std::sync::atomic::Ordering::Relaxed)
+                .to_string(),
+        ))
+    }
+    fn supports_system_filter(&self) -> bool {
+        !self.windows_only
+    }
     fn ensure_ready(&self) -> Result<(), CoreError> {
         Ok(())
     }
     fn list_windows(&self) -> Result<Vec<WindowEntry>, CoreError> {
+        if self.unavailable.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(CoreError::Unsupported {
+                capability: "test_disconnected",
+            });
+        }
         Ok(vec![window("first"), window("second")])
     }
     fn active_window(&self) -> Result<Option<WindowEntry>, CoreError> {
@@ -42,6 +66,12 @@ impl FilterBackend for TestBackend {
         Ok(vec!["night".to_owned()])
     }
     fn list_active_filters(&self) -> Result<Vec<ActiveFilter>, CoreError> {
+        if self
+            .filters_missing
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Ok(Vec::new());
+        }
         Ok(vec![ActiveFilter {
             address: "first".to_owned(),
             class: "test".to_owned(),
@@ -52,6 +82,11 @@ impl FilterBackend for TestBackend {
         }])
     }
     fn system_state(&self) -> Result<SystemFilterState, CoreError> {
+        if self.windows_only {
+            return Err(CoreError::Unsupported {
+                capability: "test_windows_only",
+            });
+        }
         Ok(SystemFilterState {
             active: false,
             confirmed: true,
@@ -82,6 +117,99 @@ impl FilterBackend for TestBackend {
         revert_system();
         clear_system();
     }
+}
+
+#[test]
+fn restarted_session_discards_queued_slider_edits_before_sending_them() {
+    let backend = TestBackend::default();
+    let generation = backend.generation.clone();
+    let updates = backend.updates.clone();
+    let mut state = PanelState::new(Box::new(backend), Some("first".to_owned()));
+    state.on_custom_changed(FilterParams {
+        brightness: 0.6,
+        ..FilterParams::NEUTRAL
+    });
+    generation.store(1, std::sync::atomic::Ordering::Relaxed);
+    assert!(state.tick());
+    assert!(!state.params_dirty && !state.trial_restart_pending);
+    assert!(state.pending.is_none());
+    assert!(updates.lock().is_ok_and(|updates| updates.is_empty()));
+}
+
+#[test]
+fn unavailable_session_does_not_send_queued_edits() {
+    let backend = TestBackend::default();
+    let unavailable = backend.unavailable.clone();
+    let updates = backend.updates.clone();
+    let generation = backend.generation.clone();
+    let mut state = PanelState::new(Box::new(backend), Some("first".to_owned()));
+    state.on_custom_changed(FilterParams {
+        brightness: 0.6,
+        ..FilterParams::NEUTRAL
+    });
+    unavailable.store(true, std::sync::atomic::Ordering::Relaxed);
+    state.tick();
+    assert!(state.error.is_some());
+    assert!(updates.lock().is_ok_and(|updates| updates.is_empty()));
+    unavailable.store(false, std::sync::atomic::Ordering::Relaxed);
+    generation.store(1, std::sync::atomic::Ordering::Relaxed);
+    state.last_refresh = Instant::now() - AUTO_REFRESH;
+    state.tick();
+    assert!(state.error.is_none());
+    assert!(!state.params_dirty && !state.trial_restart_pending);
+    assert!(updates.lock().is_ok_and(|updates| updates.is_empty()));
+}
+
+#[test]
+fn backend_cancellation_removes_stale_trial_controls() {
+    let backend = TestBackend::default();
+    let filters_missing = backend.filters_missing.clone();
+    let mut state = PanelState::new(Box::new(backend), Some("first".to_owned()));
+    state.pending = Some(PendingTrial {
+        target: TrialTarget::Window("first".to_owned()),
+        label: "first".to_owned(),
+        preset: "custom".to_owned(),
+        deadline: Instant::now() + Duration::from_secs(6),
+    });
+    state.refresh_filters();
+    assert!(state.pending.is_some());
+    filters_missing.store(true, std::sync::atomic::Ordering::Relaxed);
+    state.refresh_filters();
+    assert!(state.pending.is_none());
+    assert!(!state.params_dirty && !state.trial_restart_pending);
+}
+
+#[test]
+fn window_reconnection_clears_outage_errors_but_not_unrelated_errors() {
+    let backend = TestBackend::default();
+    let unavailable = backend.unavailable.clone();
+    let mut state = PanelState::new(Box::new(backend), Some("second".to_owned()));
+    unavailable.store(true, std::sync::atomic::Ordering::Relaxed);
+    state.refresh_windows();
+    assert!(state.error.is_some());
+    unavailable.store(false, std::sync::atomic::Ordering::Relaxed);
+    state.refresh_windows();
+    assert!(state.error.is_none());
+    assert_eq!(state.selected_address(), Some("second"));
+    state.note_error("Unrelated operation", "failed");
+    state.refresh_windows();
+    assert!(state.error.is_some());
+}
+
+#[test]
+fn windows_only_backend_does_not_poll_or_select_the_system() {
+    let backend = TestBackend {
+        windows_only: true,
+        ..Default::default()
+    };
+    let mut state = PanelState::new(Box::new(backend), Some("first".to_owned()));
+    assert!(!state.supports_system_filter());
+    assert!(state.error.is_none());
+    state.select_system();
+    assert!(!state.system_selected());
+    assert_eq!(state.selected_address(), Some("first"));
+    state.refresh_all();
+    assert!(state.error.is_none());
 }
 
 #[test]

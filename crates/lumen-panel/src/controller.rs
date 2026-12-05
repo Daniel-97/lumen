@@ -110,6 +110,8 @@ pub struct PanelState {
     only_filtered: bool,
     status: Notice,
     error: Option<Notice>,
+    backend_disconnected: bool,
+    session_generation: Option<String>,
     language_preference: Preference,
     theme_preference: ThemePreference,
     language: Language,
@@ -123,6 +125,11 @@ pub struct PanelState {
 }
 
 impl PanelState {
+    /// True when the current desktop adapter implements global filters.
+    pub fn supports_system_filter(&self) -> bool {
+        self.backend.supports_system_filter()
+    }
+
     /// Creates the state, prepares the backend and performs the first refresh.
     pub fn new(backend: Box<dyn FilterBackend>, initial_active: Option<String>) -> Self {
         let language_preference = Preference::load();
@@ -162,6 +169,8 @@ impl PanelState {
             only_filtered: false,
             status: Notice::new("Ready."),
             error: None,
+            backend_disconnected: false,
+            session_generation: None,
             language_preference,
             theme_preference: ThemePreference::load(),
             language: language_preference.language(),
@@ -656,6 +665,7 @@ impl PanelState {
         if !self.params_dirty && !self.trial_restart_pending {
             self.sync_custom_from_selection();
         }
+        self.session_generation = self.backend.session_generation().ok().flatten();
         self.last_refresh = Instant::now();
     }
 
@@ -708,6 +718,9 @@ impl PanelState {
 
     /// Selects the global system target.
     pub fn select_system(&mut self) {
+        if !self.backend.supports_system_filter() {
+            return;
+        }
         let _ = self.refresh_system();
         self.system_selected = true;
         self.refresh_calibration();
@@ -1094,6 +1107,29 @@ impl PanelState {
         let mut refresh = false;
         let previous_error = self.error.clone();
 
+        if self.pending.is_some() || self.params_dirty || self.trial_restart_pending {
+            if self.backend_disconnected && self.last_refresh.elapsed() < AUTO_REFRESH {
+                return false;
+            }
+            match self.backend.session_generation() {
+                Ok(Some(generation)) if self.session_generation.as_ref() != Some(&generation) => {
+                    // A lock/restart cancels edits, never replays them on restored filters.
+                    self.pending = None;
+                    self.params_dirty = false;
+                    self.trial_restart_pending = false;
+                    self.refresh_all();
+                    return true;
+                }
+                Err(err) => {
+                    self.backend_disconnected = true;
+                    self.last_refresh = Instant::now();
+                    self.set_error("Desktop integration unavailable", err);
+                    return self.error != previous_error;
+                }
+                _ => {}
+            }
+        }
+
         if self.trial_restart_pending {
             self.maybe_restart_custom_trial();
             refresh = true;
@@ -1129,6 +1165,13 @@ impl PanelState {
             changed |= self.refresh_filters();
             changed |= self.refresh_system();
             changed |= self.refresh_calibration();
+            if self.pending.is_none()
+                && !self.params_dirty
+                && !self.trial_restart_pending
+                && let Ok(generation) = self.backend.session_generation()
+            {
+                self.session_generation = generation;
+            }
             self.last_refresh = Instant::now();
             refresh |= changed;
         }
@@ -1152,6 +1195,10 @@ impl PanelState {
     fn refresh_windows(&mut self) -> bool {
         match self.backend.list_windows() {
             Ok(windows) => {
+                if self.backend_disconnected {
+                    self.error = None;
+                    self.backend_disconnected = false;
+                }
                 let mut windows: Vec<WindowEntry> = windows
                     .into_iter()
                     .filter(|window| !is_panel_window(window))
@@ -1165,6 +1212,7 @@ impl PanelState {
                 changed
             }
             Err(err) => {
+                self.backend_disconnected = true;
                 self.set_error("Could not list windows", err);
                 false
             }
@@ -1240,8 +1288,17 @@ impl PanelState {
                 for filter in &mut filters {
                     filter.app_name = self.app_names.resolve(&filter.class);
                 }
+                let trial_removed = self.pending.as_ref().is_some_and(|pending| {
+                    matches!(&pending.target, TrialTarget::Window(address)
+                        if !filters.iter().any(|filter| &filter.address == address))
+                });
+                if trial_removed {
+                    self.pending = None;
+                    self.params_dirty = false;
+                    self.trial_restart_pending = false;
+                }
                 if filters == self.filters {
-                    return false;
+                    return trial_removed;
                 }
                 self.filters = filters;
                 if !self.system_selected && !self.params_dirty && !self.trial_restart_pending {
@@ -1257,6 +1314,9 @@ impl PanelState {
     }
 
     fn refresh_system(&mut self) -> bool {
+        if !self.backend.supports_system_filter() {
+            return false;
+        }
         let state = match self.backend.system_state() {
             Ok(state) => state,
             Err(err) => {

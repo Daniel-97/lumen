@@ -542,3 +542,6 @@ msgstr "Mantiene Lumen accessibile quando chiudi il pannello. Si avvia anche al 
 
 msgid "Preferences are saved automatically."
 msgstr "Le preferenze vengono salvate automaticamente."
+
+msgid "Whole-system filters are not yet available on this desktop."
+msgstr "I filtri per tutto il sistema non sono ancora disponibili su questo desktop."

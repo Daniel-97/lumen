@@ -1,0 +1,7 @@
+{
+  "uuid": "lumen@lumen",
+  "name": "Lumen",
+  "description": "Window and desktop Lumen filters controlled by the Lumen panel.",
+  "shell-version": ["51"],
+  "version": 3
+}

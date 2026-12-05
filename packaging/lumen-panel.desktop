@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Lumen
+Comment=Adjust screen and window filters
+Comment[it]=Regola i filtri dello schermo e delle finestre
+Exec=lumen-panel
+Icon=lumen-panel
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=brightness;dimming;night;reading;filter;
+Keywords[it]=luminosità;oscuramento;notte;lettura;filtro;
+StartupWMClass=lumen-panel

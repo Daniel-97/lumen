@@ -1,5 +1,6 @@
 //! Desktop-independent panel contract and backend selection.
 
+mod gnome;
 mod hyprland;
 
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ pub fn for_session() -> Result<Box<dyn FilterBackend>, CoreError> {
 fn for_compositor(compositor: CompositorFamily) -> Result<Box<dyn FilterBackend>, CoreError> {
     match compositor {
         CompositorFamily::Hyprland => Ok(Box::new(hyprland::HyprlandBackend::new())),
+        CompositorFamily::Mutter => Ok(Box::new(gnome::GnomeBackend::default())),
         _ => Err(CoreError::Unsupported {
             capability: "desktop_filter_backend",
         }),
@@ -108,6 +110,14 @@ pub struct CalibrationValues {
 /// Identifiers are opaque. Parameters use the domain ranges and two-decimal
 /// precision. Trial expiry and rollback are owned by the backend, not the UI.
 pub trait FilterBackend: Send + Sync {
+    /// Session revision used to discard queued edits after a backend restart.
+    fn session_generation(&self) -> Result<Option<String>, CoreError> {
+        Ok(None)
+    }
+    /// Whether this adapter supports global filters, rather than windows only.
+    fn supports_system_filter(&self) -> bool {
+        true
+    }
     /// Brings the panel window forward after an explicit activation request.
     /// Adapters without window control keep the default no-op.
     fn focus_panel(&self) -> Result<(), CoreError> {
@@ -166,7 +176,6 @@ mod tests {
         assert!(for_compositor(CompositorFamily::Hyprland).is_ok());
         for desktop in [
             CompositorFamily::KWin,
-            CompositorFamily::Mutter,
             CompositorFamily::Wlroots,
             CompositorFamily::Cosmic,
             CompositorFamily::Unknown,
